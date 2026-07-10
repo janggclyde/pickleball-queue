@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@layer utilities {
+  .bg-court-green {
+    background-color: #3e6b39;
+  }
+  .text-court-green {
+    color: #3e6b39;
+  }
+  .bg-ball-yellow {
+    background-color: #e2f13c;
+  }
+  .text-ball-yellow {
+    color: #e2f13c;
+  }
+  .text-ball-yellow-text {
+    color: #8a9600;
+  }
+  .border-court-green {
+    border-color: #3e6b39;
+  }
+  .border-ball-yellow {
+    border-color: #e2f13c;
+  }
+  .card-shadow {
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  }
+  .drag-handle {
+    cursor: grab;
+    opacity: 0.4;
+    transition: opacity 0.15s ease;
+  }
+  .drag-handle:hover {
+    opacity: 1;
+  }
+  .lock-icon {
+    color: #3e6b39;
+  }
+  .stat-badge {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #e2f13c;
+    color: #3e6b39;
+    font-weight: bold;
+  }
+}

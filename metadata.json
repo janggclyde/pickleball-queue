@@ -1,0 +1,6 @@
+{
+  "name": "Pickleball Queue Generator",
+  "description": "Free pickleball rotation app. Add players, auto-generate fair random matchups, lock partners together, and drag-and-drop to customize your lineup. No sign-up, works offline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
