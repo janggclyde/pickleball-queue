@@ -31,6 +31,7 @@ import { motion, AnimatePresence } from "motion/react";
 interface Player {
   id: string;
   name: string;
+  baselinePlayed?: number;
 }
 
 type LockedPair = [string, string];
@@ -292,6 +293,32 @@ export default function PickleballQueueGenerator() {
     const validNewPlayers: Player[] = [];
     const duplicates: string[] = [];
 
+    // Compute baseline virtual play count for late arrivals so they enter fairly
+    // at the current rotation pace without hogging consecutive catch-up games
+    let lateArrivalBaseline = 0;
+    if (rounds.length > 0 && players.length > 0) {
+      const actualPlayedCounts = new Map<string, number>();
+      players.forEach((p) => actualPlayedCounts.set(p.id, 0));
+      rounds.forEach((round) => {
+        round.courts.forEach((court) => {
+          court.teamA.forEach((pid) => {
+            if (actualPlayedCounts.has(pid)) {
+              actualPlayedCounts.set(pid, (actualPlayedCounts.get(pid) || 0) + 1);
+            }
+          });
+          court.teamB.forEach((pid) => {
+            if (actualPlayedCounts.has(pid)) {
+              actualPlayedCounts.set(pid, (actualPlayedCounts.get(pid) || 0) + 1);
+            }
+          });
+        });
+      });
+      const effectiveCounts = players.map(
+        (p) => (p.baselinePlayed ?? 0) + (actualPlayedCounts.get(p.id) || 0),
+      );
+      lateArrivalBaseline = Math.min(...effectiveCounts);
+    }
+
     newNames.forEach((name) => {
       if (
         existingNamesLower.includes(name.toLowerCase()) ||
@@ -304,6 +331,7 @@ export default function PickleballQueueGenerator() {
         validNewPlayers.push({
           id: `player_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
           name,
+          baselinePlayed: lateArrivalBaseline,
         });
       }
     });
@@ -343,8 +371,12 @@ export default function PickleballQueueGenerator() {
     const playerToRemove = players.find((p) => p.id === id);
     if (!playerToRemove) return;
 
-    // Remove from players list
-    setPlayers((prev) => prev.filter((p) => p.id !== id));
+    // Remove from players list (and reset late-arrival baselines if rounds will be cleared)
+    setPlayers((prev) =>
+      prev
+        .filter((p) => p.id !== id)
+        .map((p) => (rounds.length > 0 ? { ...p, baselinePlayed: 0 } : p)),
+    );
 
     // Remove from locked pairs
     setLockedPairs((prev) => prev.filter((pair) => !pair.includes(id)));
@@ -455,12 +487,45 @@ export default function PickleballQueueGenerator() {
   // ==========================================
   // MATCHUP ROTATION LOGIC
   // ==========================================
-  // Calculate the best number of rounds to generate based on the number of players
-  const getRoundsCountBasedOnPlayers = (playerCount: number) => {
-    if (playerCount < 4) return 1;
-    // For 1 court: generate N rounds so each player sits out (N-4) times fairly
-    return playerCount;
-  };
+  // Track any round whose court winner has not been selected yet
+  const unfinishedRound = useMemo(
+    () => rounds.find((r) => r.courts.some((c) => c.winner === undefined)),
+    [rounds],
+  );
+
+  // Determine whether a court is an All-Winners or All-Losers bracket match
+  // based on each player's most recent decided match prior to this round
+  const getCourtMatchType = useCallback(
+    (
+      roundIndex: number,
+      court: CourtMatchup,
+    ): "winners" | "losers" | "standard" => {
+      if (players.length <= 4 || roundIndex <= 0) return "standard";
+
+      const courtPlayerIds = [...court.teamA, ...court.teamB];
+      const priorOutcomes = courtPlayerIds.map((pid) => {
+        for (let i = roundIndex - 1; i >= 0; i--) {
+          const prevRound = rounds[i];
+          if (!prevRound) continue;
+          for (const prevCourt of prevRound.courts) {
+            if (!prevCourt.winner) continue;
+            if (prevCourt.teamA.includes(pid)) {
+              return prevCourt.winner === "teamA" ? "W" : "L";
+            }
+            if (prevCourt.teamB.includes(pid)) {
+              return prevCourt.winner === "teamB" ? "W" : "L";
+            }
+          }
+        }
+        return "U";
+      });
+
+      if (priorOutcomes.every((o) => o === "W")) return "winners";
+      if (priorOutcomes.every((o) => o === "L")) return "losers";
+      return "standard";
+    },
+    [players.length, rounds],
+  );
 
   const handleSetCourtWinner = (
     roundId: number,
@@ -493,7 +558,6 @@ export default function PickleballQueueGenerator() {
       });
     });
 
-    const winningTeamLabel = winningTeam === "teamA" ? "Team A" : "Team B";
     showToastNotification(
       `Winner recorded for Court ${courtId} in Round ${roundId}!`,
       "success",
@@ -501,7 +565,7 @@ export default function PickleballQueueGenerator() {
   };
 
   const generateMoreRounds = (
-    countToGenerate: number,
+    countToGenerate = 1,
     overridePlayers = players,
     overrideRounds = rounds,
   ) => {
@@ -513,231 +577,466 @@ export default function PickleballQueueGenerator() {
       return;
     }
 
+    // Require selecting the winner of any active round before generating the next round
+    if (overrideRounds.length > 0) {
+      const pendingRound = overrideRounds.find((r) =>
+        r.courts.some((c) => c.winner === undefined),
+      );
+      if (pendingRound) {
+        setCollapsedRounds((prev) => ({
+          ...prev,
+          [pendingRound.id]: false,
+        }));
+        showToastNotification(
+          `Please select a winner for Round ${pendingRound.id} before generating the next round.`,
+          "info",
+        );
+        return;
+      }
+    }
+
+    const getPairKey = (idA: string, idB: string) =>
+      idA < idB ? `${idA}|${idB}` : `${idB}|${idA}`;
+
     let tempRounds = [...overrideRounds];
 
     for (let r = 0; r < countToGenerate; r++) {
-      // 1. Calculate running stats up to this iteration's rounds
+      // 1. Calculate running stats, recent W/L status, fatigue streaks, and partner history
       const playerStatsMap = new Map<
         string,
-        { played: number; satOut: number }
+        {
+          actualPlayed: number;
+          effectivePlayed: number;
+          satOut: number;
+          lastOutcome: "W" | "L" | "U";
+          lastPartnerId: string | null;
+          consecutivePlayed: number;
+          consecutiveSatOut: number;
+          waitScore: number;
+        }
       >();
+      const partnerCounts = new Map<string, number>();
+      const opponentCounts = new Map<string, number>();
+
       overridePlayers.forEach((p) => {
-        playerStatsMap.set(p.id, { played: 0, satOut: 0 });
+        playerStatsMap.set(p.id, {
+          actualPlayed: 0,
+          effectivePlayed: p.baselinePlayed ?? 0,
+          satOut: 0,
+          lastOutcome: "U",
+          lastPartnerId: null,
+          consecutivePlayed: 0,
+          consecutiveSatOut: 0,
+          waitScore: 0,
+        });
       });
 
       tempRounds.forEach((round) => {
         round.courts.forEach((court) => {
+          const [a0, a1] = court.teamA;
+          const [b0, b1] = court.teamB;
+
+          // Record partnership history
+          const pairKeyA = getPairKey(a0, a1);
+          const pairKeyB = getPairKey(b0, b1);
+          partnerCounts.set(pairKeyA, (partnerCounts.get(pairKeyA) || 0) + 1);
+          partnerCounts.set(pairKeyB, (partnerCounts.get(pairKeyB) || 0) + 1);
+
+          // Record opponent matchup history
+          [
+            [a0, b0],
+            [a0, b1],
+            [a1, b0],
+            [a1, b1],
+          ].forEach(([pX, pY]) => {
+            const oppKey = getPairKey(pX, pY);
+            opponentCounts.set(oppKey, (opponentCounts.get(oppKey) || 0) + 1);
+          });
+
           court.teamA.forEach((id) => {
             const stats = playerStatsMap.get(id);
-            if (stats) stats.played++;
+            if (stats) {
+              stats.actualPlayed++;
+              stats.lastPartnerId = id === a0 ? a1 : a0;
+              if (court.winner === "teamA") stats.lastOutcome = "W";
+              else if (court.winner === "teamB") stats.lastOutcome = "L";
+            }
           });
+
           court.teamB.forEach((id) => {
             const stats = playerStatsMap.get(id);
-            if (stats) stats.played++;
+            if (stats) {
+              stats.actualPlayed++;
+              stats.lastPartnerId = id === b0 ? b1 : b0;
+              if (court.winner === "teamB") stats.lastOutcome = "W";
+              else if (court.winner === "teamA") stats.lastOutcome = "L";
+            }
           });
         });
+
         round.sittingOut.forEach((id) => {
           const stats = playerStatsMap.get(id);
           if (stats) stats.satOut++;
         });
       });
 
-      // 2. Prepare entities (locked pairs are weighted size-2 objects, single players are size-1)
-      const lockedIds = new Set(lockedPairs.flat());
+      // Compute effective play counts and backwards consecutive play / rest streaks
+      overridePlayers.forEach((p) => {
+        const stats = playerStatsMap.get(p.id);
+        if (!stats) return;
+
+        stats.effectivePlayed = (p.baselinePlayed ?? 0) + stats.actualPlayed;
+
+        let consecutivePlayed = 0;
+        for (let i = tempRounds.length - 1; i >= 0; i--) {
+          const rd = tempRounds[i];
+          const playedInRound = rd.courts.some(
+            (c) => c.teamA.includes(p.id) || c.teamB.includes(p.id),
+          );
+          if (playedInRound) {
+            consecutivePlayed++;
+          } else {
+            break;
+          }
+        }
+
+        let consecutiveSatOut = 0;
+        for (let i = tempRounds.length - 1; i >= 0; i--) {
+          const rd = tempRounds[i];
+          const playedInRound = rd.courts.some(
+            (c) => c.teamA.includes(p.id) || c.teamB.includes(p.id),
+          );
+          if (playedInRound) break;
+          if (rd.sittingOut.includes(p.id)) {
+            consecutiveSatOut++;
+          }
+        }
+
+        stats.consecutivePlayed = consecutivePlayed;
+        stats.consecutiveSatOut = consecutiveSatOut;
+        // Players who have not played any match yet get prompt entry within their baseline tier
+        stats.waitScore =
+          stats.actualPlayed === 0 ? tempRounds.length + 1 : consecutiveSatOut;
+      });
+
+      // 2. Prepare entities (locked pairs are size-2 units, solo players are size-1 units)
+      const activeLockedPairs = lockedPairs.filter(
+        ([idA, idB]) =>
+          overridePlayers.some((p) => p.id === idA) &&
+          overridePlayers.some((p) => p.id === idB),
+      );
+      const lockedIds = new Set(activeLockedPairs.flat());
+
       const entities: Array<{
         id: string;
         players: Player[];
         size: number;
-        avgPlayed: number;
-        avgSatOut: number;
       }> = [];
 
-      // Add locks
-      lockedPairs.forEach(([idA, idB]) => {
-        const pA = overridePlayers.find((p) => p.id === idA);
-        const pB = overridePlayers.find((p) => p.id === idB);
-        if (pA && pB) {
-          const sA = playerStatsMap.get(idA) || { played: 0, satOut: 0 };
-          const sB = playerStatsMap.get(idB) || { played: 0, satOut: 0 };
-          entities.push({
-            id: `lock_${idA}_${idB}`,
-            players: [pA, pB],
-            size: 2,
-            avgPlayed: (sA.played + sB.played) / 2,
-            avgSatOut: (sA.satOut + sB.satOut) / 2,
-          });
-        }
+      activeLockedPairs.forEach(([idA, idB]) => {
+        const pA = overridePlayers.find((p) => p.id === idA)!;
+        const pB = overridePlayers.find((p) => p.id === idB)!;
+        entities.push({
+          id: `lock_${idA}_${idB}`,
+          players: [pA, pB],
+          size: 2,
+        });
       });
 
-      // Add single players
       overridePlayers.forEach((p) => {
         if (!lockedIds.has(p.id)) {
-          const s = playerStatsMap.get(p.id) || { played: 0, satOut: 0 };
           entities.push({
             id: `player_${p.id}`,
             players: [p],
             size: 1,
-            avgPlayed: s.played,
-            avgSatOut: s.satOut,
           });
         }
       });
 
-      // 3. Bench size selection
+      // 3. Select the 4 active court players (1 court = 4 active spots)
       const N = overridePlayers.length;
-      // const C = Math.floor(N / 4);
       const C = 1;
-      const B = Math.max(0, N - 4); // Benched count: everyone beyond 4 players (1 court)
+      const activeSpots = C * 4;
 
-      // 4. Find all subsets of entities whose sizes sum to exactly B
-      let validBenchSubsets: (typeof entities)[] = [];
+      const validCourtSubsets: (typeof entities)[] = [];
 
-      function findSubsets(
+      function findCourtSubsets(
         currentIdx: number,
         currentSum: number,
         currentSet: typeof entities,
       ) {
-        if (currentSum === B) {
-          validBenchSubsets.push([...currentSet]);
+        if (currentSum === activeSpots) {
+          validCourtSubsets.push([...currentSet]);
           return;
         }
-        if (currentSum > B || currentIdx >= entities.length) return;
+        if (currentSum > activeSpots || currentIdx >= entities.length) return;
 
-        // Option 1: Include entity at current index
         const ent = entities[currentIdx];
-        if (currentSum + ent.size <= B) {
+        if (currentSum + ent.size <= activeSpots) {
           currentSet.push(ent);
-          findSubsets(currentIdx + 1, currentSum + ent.size, currentSet);
+          findCourtSubsets(currentIdx + 1, currentSum + ent.size, currentSet);
           currentSet.pop();
         }
 
-        // Option 2: Exclude entity
-        findSubsets(currentIdx + 1, currentSum, currentSet);
+        findCourtSubsets(currentIdx + 1, currentSum, currentSet);
       }
 
-      findSubsets(0, 0, []);
+      findCourtSubsets(0, 0, []);
 
-      let chosenBenchEntities: typeof entities = [];
+      // Streak cap based on roster size:
+      // - 9+ players: strictly avoid consecutive matches (cap = 1)
+      // - 6–8 players: allow max 2-game streak so Winners/Losers can group up (cap = 2)
+      // - 5 players: mathematical lower bound is 4 consecutive games (cap = 4)
+      const streakCap =
+        N >= 9 ? 1 : N >= 6 ? 2 : N === 5 ? 4 : Number.POSITIVE_INFINITY;
 
-      if (validBenchSubsets.length > 0) {
-        // Sort valid bench subsets to select the fairest:
-        // Bench players with HIGHEST total games played, and LOWEST games sat out.
-        const scoredSubsets = validBenchSubsets.map((subset) => {
-          // Total sum of played games across players in subset
-          const totalPlayed = subset.reduce(
-            (sum, ent) =>
-              sum +
-              ent.players.reduce(
-                (s, p) => s + (playerStatsMap.get(p.id)?.played || 0),
-                0,
-              ),
-            0,
-          );
-          // Total sum of sat-out counts in subset
-          const totalSatOut = subset.reduce(
-            (sum, ent) =>
-              sum +
-              ent.players.reduce(
-                (s, p) => s + (playerStatsMap.get(p.id)?.satOut || 0),
-                0,
-              ),
-            0,
-          );
+      const getPoolGroupingScore = (
+        wCount: number,
+        lCount: number,
+        uCount: number,
+      ) => {
+        if (N <= 4) return 0;
+        if (wCount === 4 || lCount === 4) return 60; // Pure All-Winners or All-Losers court
+        if (uCount === 4) return 55; // 4 unplayed players
+        if ((wCount === 3 && uCount === 1) || (lCount === 3 && uCount === 1))
+          return 50;
+        if ((wCount === 2 && uCount === 2) || (lCount === 2 && uCount === 2))
+          return 45;
+        if ((wCount === 1 && uCount === 3) || (lCount === 1 && uCount === 3))
+          return 40;
+        if ((wCount === 3 && lCount === 1) || (lCount === 3 && wCount === 1))
+          return 30;
+        if (wCount >= 1 && lCount >= 1 && uCount >= 1)
+          return 20 + Math.max(wCount, lCount);
+        return 10; // 2 Winners + 2 Losers mixed court
+      };
+
+      let chosenCourtPlayers: Player[] = [];
+
+      if (validCourtSubsets.length > 0) {
+        const scoredSubsets = validCourtSubsets.map((subset) => {
+          const courtPlayers = subset.flatMap((ent) => ent.players);
+          let streakViolations = 0;
+          let sumEffectivePlayed = 0;
+          let maxEffectivePlayed = 0;
+          let wCount = 0;
+          let lCount = 0;
+          let uCount = 0;
+          let activeConsecutiveCount = 0;
+          let maxConsecutiveStreak = 0;
+          let totalWaitScore = 0;
+
+          courtPlayers.forEach((p) => {
+            const s = playerStatsMap.get(p.id)!;
+            if (s.consecutivePlayed >= streakCap) streakViolations++;
+            sumEffectivePlayed += s.effectivePlayed;
+            if (s.effectivePlayed > maxEffectivePlayed) {
+              maxEffectivePlayed = s.effectivePlayed;
+            }
+            if (s.lastOutcome === "W") wCount++;
+            else if (s.lastOutcome === "L") lCount++;
+            else uCount++;
+            if (s.consecutivePlayed >= 1) activeConsecutiveCount++;
+            if (s.consecutivePlayed > maxConsecutiveStreak) {
+              maxConsecutiveStreak = s.consecutivePlayed;
+            }
+            totalWaitScore += s.waitScore;
+          });
+
+          const poolScore = getPoolGroupingScore(wCount, lCount, uCount);
           const rand = Math.random();
-          return { subset, totalPlayed, totalSatOut, rand };
+
+          return {
+            courtPlayers,
+            streakViolations,
+            sumEffectivePlayed,
+            maxEffectivePlayed,
+            poolScore,
+            activeConsecutiveCount,
+            maxConsecutiveStreak,
+            totalWaitScore,
+            rand,
+          };
         });
 
         scoredSubsets.sort((a, b) => {
-          if (b.totalPlayed !== a.totalPlayed) {
-            return b.totalPlayed - a.totalPlayed; // Higher games played gets benched first
+          if (a.streakViolations !== b.streakViolations) {
+            return a.streakViolations - b.streakViolations;
           }
-          if (a.totalSatOut !== b.totalSatOut) {
-            return a.totalSatOut - b.totalSatOut; // Lower games sat out gets benched first
+          if (a.sumEffectivePlayed !== b.sumEffectivePlayed) {
+            return a.sumEffectivePlayed - b.sumEffectivePlayed;
           }
-          return b.rand - a.rand; // Tie-breaker
+          if (a.maxEffectivePlayed !== b.maxEffectivePlayed) {
+            return a.maxEffectivePlayed - b.maxEffectivePlayed;
+          }
+          if (b.poolScore !== a.poolScore) {
+            return b.poolScore - a.poolScore;
+          }
+          if (a.activeConsecutiveCount !== b.activeConsecutiveCount) {
+            return a.activeConsecutiveCount - b.activeConsecutiveCount;
+          }
+          if (a.maxConsecutiveStreak !== b.maxConsecutiveStreak) {
+            return a.maxConsecutiveStreak - b.maxConsecutiveStreak;
+          }
+          if (b.totalWaitScore !== a.totalWaitScore) {
+            return b.totalWaitScore - a.totalWaitScore;
+          }
+          return b.rand - a.rand;
         });
 
-        chosenBenchEntities = scoredSubsets[0].subset;
+        chosenCourtPlayers = scoredSubsets[0].courtPlayers;
       } else {
-        // Fallback: Just sort all players by highest games played, lowest sat-out, and bench top B
-        const sortedIndividualPlayers = [...overridePlayers].sort((a, b) => {
-          const sA = playerStatsMap.get(a.id) || { played: 0, satOut: 0 };
-          const sB = playerStatsMap.get(b.id) || { played: 0, satOut: 0 };
-          if (sB.played !== sA.played) return sB.played - sA.played;
-          return sA.satOut - sB.satOut;
-        });
-        const fallbackBenched = sortedIndividualPlayers.slice(0, B);
-        chosenBenchEntities = fallbackBenched.map((p) => ({
-          id: `player_${p.id}`,
-          players: [p],
-          size: 1,
-          avgPlayed: playerStatsMap.get(p.id)!.played,
-          avgSatOut: playerStatsMap.get(p.id)!.satOut,
-        }));
+        // Defensive fallback if subsets were somehow empty
+        chosenCourtPlayers = [...overridePlayers]
+          .sort((a, b) => {
+            const sA = playerStatsMap.get(a.id)!;
+            const sB = playerStatsMap.get(b.id)!;
+            if (sA.effectivePlayed !== sB.effectivePlayed) {
+              return sA.effectivePlayed - sB.effectivePlayed;
+            }
+            return sA.consecutivePlayed - sB.consecutivePlayed;
+          })
+          .slice(0, activeSpots);
       }
 
-      const benchedIds = new Set(
-        chosenBenchEntities.flatMap((ent) => ent.players.map((p) => p.id)),
-      );
+      const activePlayerIdSet = new Set(chosenCourtPlayers.map((p) => p.id));
+      const sittingOutIds = overridePlayers
+        .filter((p) => !activePlayerIdSet.has(p.id))
+        .map((p) => p.id);
 
-      // Active entities to form teams
-      const benchedEntityIds = new Set(
-        chosenBenchEntities.map((ent) => ent.id),
-      );
-      const activeEntities = entities.filter(
-        (ent) => !benchedEntityIds.has(ent.id),
-      );
+      // 4. Form balanced 2v2 teams among the 4 selected players while rotating unlocked partners
+      const [p0, p1, p2, p3] = chosenCourtPlayers.map((p) => p.id);
+      const partitions: Array<[[string, string], [string, string]]> = [
+        [
+          [p0, p1],
+          [p2, p3],
+        ],
+        [
+          [p0, p2],
+          [p1, p3],
+        ],
+        [
+          [p0, p3],
+          [p1, p2],
+        ],
+      ];
 
-      const activeLocks = activeEntities.filter((ent) => ent.size === 2);
-      const activeSingles = activeEntities.filter((ent) => ent.size === 1);
+      const isLockedTeam = (idA: string, idB: string) =>
+        activeLockedPairs.some(
+          (pair) => pair.includes(idA) && pair.includes(idB),
+        );
 
-      // Shuffle helper
-      const shuffleArray = <T,>(arr: T[]): T[] => {
-        const copy = [...arr];
-        for (let i = copy.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [copy[i], copy[j]] = [copy[j], copy[i]];
-        }
-        return copy;
+      const getOutcomeWeight = (id: string) => {
+        const outcome = playerStatsMap.get(id)?.lastOutcome;
+        if (outcome === "W") return 1;
+        if (outcome === "L") return -1;
+        return 0;
       };
 
-      // Build 2-player team units
-      const teamUnits: string[][] = [];
+      const scoredPartitions = partitions.map(([t1, t2]) => {
+        // 1) Never split locked pairs that are on the court
+        let lockedViolations = 0;
+        activeLockedPairs.forEach(([idA, idB]) => {
+          if (activePlayerIdSet.has(idA) && activePlayerIdSet.has(idB)) {
+            const togetherOnT1 = t1.includes(idA) && t1.includes(idB);
+            const togetherOnT2 = t2.includes(idA) && t2.includes(idB);
+            if (!togetherOnT1 && !togetherOnT2) lockedViolations++;
+          }
+        });
 
-      // Locked partners play together on same team
-      activeLocks.forEach((ent) => {
-        teamUnits.push([ent.players[0].id, ent.players[1].id]);
+        // 2) On mixed courts (e.g. 2W + 2L), balance into 1W + 1L vs 1W + 1L
+        const weightT1 = getOutcomeWeight(t1[0]) + getOutcomeWeight(t1[1]);
+        const weightT2 = getOutcomeWeight(t2[0]) + getOutcomeWeight(t2[1]);
+        const balanceDiff = Math.abs(weightT1 - weightT2);
+
+        // 3) For unlocked teammates, rotate partners (avoid immediate & frequent repeat partnerships)
+        let immediatePartnerRepeats = 0;
+        let historicalPartnerRepeats = 0;
+
+        if (!isLockedTeam(t1[0], t1[1])) {
+          const s0 = playerStatsMap.get(t1[0]);
+          const s1 = playerStatsMap.get(t1[1]);
+          if (s0?.lastPartnerId === t1[1] || s1?.lastPartnerId === t1[0]) {
+            immediatePartnerRepeats++;
+          }
+          historicalPartnerRepeats +=
+            partnerCounts.get(getPairKey(t1[0], t1[1])) || 0;
+        }
+
+        if (!isLockedTeam(t2[0], t2[1])) {
+          const s0 = playerStatsMap.get(t2[0]);
+          const s1 = playerStatsMap.get(t2[1]);
+          if (s0?.lastPartnerId === t2[1] || s1?.lastPartnerId === t2[0]) {
+            immediatePartnerRepeats++;
+          }
+          historicalPartnerRepeats +=
+            partnerCounts.get(getPairKey(t2[0], t2[1])) || 0;
+        }
+
+        // 4) Secondary variety: minimize repeat opponent pairings
+        const historicalOpponentRepeats =
+          (opponentCounts.get(getPairKey(t1[0], t2[0])) || 0) +
+          (opponentCounts.get(getPairKey(t1[0], t2[1])) || 0) +
+          (opponentCounts.get(getPairKey(t1[1], t2[0])) || 0) +
+          (opponentCounts.get(getPairKey(t1[1], t2[1])) || 0);
+
+        return {
+          t1,
+          t2,
+          lockedViolations,
+          balanceDiff,
+          immediatePartnerRepeats,
+          historicalPartnerRepeats,
+          historicalOpponentRepeats,
+          rand: Math.random(),
+        };
       });
 
-      // Unlocked singles shuffled and paired up
-      const shuffledSingles = shuffleArray(activeSingles);
-      for (let i = 0; i < shuffledSingles.length; i += 2) {
-        if (i + 1 < shuffledSingles.length) {
-          teamUnits.push([
-            shuffledSingles[i].players[0].id,
-            shuffledSingles[i + 1].players[0].id,
-          ]);
+      scoredPartitions.sort((a, b) => {
+        if (a.lockedViolations !== b.lockedViolations) {
+          return a.lockedViolations - b.lockedViolations;
         }
-      }
+        if (a.balanceDiff !== b.balanceDiff) {
+          return a.balanceDiff - b.balanceDiff;
+        }
+        if (a.immediatePartnerRepeats !== b.immediatePartnerRepeats) {
+          return a.immediatePartnerRepeats - b.immediatePartnerRepeats;
+        }
+        if (a.historicalPartnerRepeats !== b.historicalPartnerRepeats) {
+          return a.historicalPartnerRepeats - b.historicalPartnerRepeats;
+        }
+        if (a.historicalOpponentRepeats !== b.historicalOpponentRepeats) {
+          return a.historicalOpponentRepeats - b.historicalOpponentRepeats;
+        }
+        return b.rand - a.rand;
+      });
 
-      // Assign Team Units to Courts
-      const shuffledTeams = shuffleArray(teamUnits);
-      const courtsList: CourtMatchup[] = [];
+      const best = scoredPartitions[0];
+      const swapSides = Math.random() < 0.5;
+      const rawTeamA = swapSides ? best.t2 : best.t1;
+      const rawTeamB = swapSides ? best.t1 : best.t2;
 
-      for (let c = 0; c < C; c++) {
-        const teamA = shuffledTeams[c * 2] as [string, string];
-        const teamB = shuffledTeams[c * 2 + 1] as [string, string];
-        courtsList.push({
-          id: c + 1,
+      const teamA: [string, string] =
+        Math.random() < 0.5
+          ? [rawTeamA[0], rawTeamA[1]]
+          : [rawTeamA[1], rawTeamA[0]];
+      const teamB: [string, string] =
+        Math.random() < 0.5
+          ? [rawTeamB[0], rawTeamB[1]]
+          : [rawTeamB[1], rawTeamB[0]];
+
+      const courtsList: CourtMatchup[] = [
+        {
+          id: 1,
           teamA,
           teamB,
-        });
-      }
+        },
+      ];
 
       tempRounds.push({
         id: tempRounds.length + 1,
         courts: courtsList,
-        sittingOut: Array.from(benchedIds),
+        sittingOut: sittingOutIds,
       });
     }
 
@@ -746,14 +1045,63 @@ export default function PickleballQueueGenerator() {
 
   // Delete a specific round
   const handleDeleteRound = (roundId: number) => {
-    // Delete the round and re-index the remaining ones
-    setRounds((prev) => {
-      const filtered = prev.filter((r) => r.id !== roundId);
-      return filtered.map((r, index) => ({
+    const filtered = rounds
+      .filter((r) => r.id !== roundId)
+      .map((r, index) => ({
         ...r,
         id: index + 1,
       }));
-    });
+
+    setRounds(filtered);
+
+    // Keep late-arrival baselines consistent if rounds are deleted or cleared
+    if (filtered.length === 0) {
+      setPlayers((prev) =>
+        prev.map((p) =>
+          p.baselinePlayed ? { ...p, baselinePlayed: 0 } : p,
+        ),
+      );
+    } else {
+      const remainingPlayed = new Map<string, number>();
+      players.forEach((p) => remainingPlayed.set(p.id, 0));
+      filtered.forEach((rd) => {
+        rd.courts.forEach((c) => {
+          c.teamA.forEach((pid) => {
+            if (remainingPlayed.has(pid)) {
+              remainingPlayed.set(pid, (remainingPlayed.get(pid) || 0) + 1);
+            }
+          });
+          c.teamB.forEach((pid) => {
+            if (remainingPlayed.has(pid)) {
+              remainingPlayed.set(pid, (remainingPlayed.get(pid) || 0) + 1);
+            }
+          });
+        });
+      });
+
+      const activeEffectiveCounts = players
+        .filter((p) => (remainingPlayed.get(p.id) || 0) > 0)
+        .map((p) => (p.baselinePlayed ?? 0) + (remainingPlayed.get(p.id) || 0));
+
+      const minActiveEffective =
+        activeEffectiveCounts.length > 0
+          ? Math.min(...activeEffectiveCounts)
+          : 0;
+
+      setPlayers((prev) =>
+        prev.map((p) => {
+          const playedInRemaining = remainingPlayed.get(p.id) || 0;
+          if (
+            playedInRemaining === 0 &&
+            (p.baselinePlayed ?? 0) > minActiveEffective
+          ) {
+            return { ...p, baselinePlayed: minActiveEffective };
+          }
+          return p;
+        }),
+      );
+    }
+
     showToastNotification(`Deleted Round ${roundId}. Stats updated.`, "info");
   };
 
@@ -1121,12 +1469,12 @@ export default function PickleballQueueGenerator() {
                   <span className="bg-[#e2f13c] text-[#3e6b39] w-5 h-5 rounded-full inline-flex items-center justify-center text-[10px] font-black">
                     3
                   </span>
-                  Fair Rotations
+                  Smart W/L &amp; Rest Rotations
                 </div>
                 <p className="leading-relaxed text-xs">
-                  The algorithm dynamically balances play count. It tracks who
-                  has sat out and benched previously, prioritizing players with
-                  fewer games to make sure rotation stays fair.
+                  Balances total games played, groups recent winners with
+                  winners and losers with losers, rotates unlocked partners, and
+                  avoids consecutive matches as the roster grows.
                 </p>
               </div>
 
@@ -1558,7 +1906,7 @@ export default function PickleballQueueGenerator() {
                 </div>
               ) : (
                 <div id="rounds-list-container" className="space-y-8">
-                  {rounds.map((round) => {
+                  {rounds.map((round, roundIndex) => {
                     const isRoundFinished =
                       round.courts.length > 0 &&
                       round.courts.every((c) => c.winner !== undefined);
@@ -1682,6 +2030,10 @@ export default function PickleballQueueGenerator() {
                                         pair.includes(court.teamB[0]) &&
                                         pair.includes(court.teamB[1]),
                                     );
+                                    const matchType = getCourtMatchType(
+                                      roundIndex,
+                                      court,
+                                    );
 
                                     return (
                                       <div
@@ -1715,9 +2067,19 @@ export default function PickleballQueueGenerator() {
                                         </span>
 
                                         <div className="relative z-20 flex justify-between items-center bg-black/20 rounded-lg px-2.5 py-1 mb-2">
-                                          <span className="text-[10px] font-black tracking-wider uppercase text-ball-yellow">
-                                            Court {court.id}
-                                          </span>
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="text-[10px] font-black tracking-wider uppercase text-ball-yellow">
+                                              Court {court.id}
+                                            </span>
+                                            {court.winner &&
+                                              matchType !== "standard" && (
+                                                <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-white/80">
+                                                  {matchType === "winners"
+                                                    ? "Winners Match"
+                                                    : "Losers Match"}
+                                                </span>
+                                              )}
+                                          </div>
                                           {court.winner ? (
                                             <div className="flex items-center gap-1 bg-black/30 px-1.5 py-0.5 rounded text-[8px] font-black uppercase text-[#e2f13c] tracking-widest">
                                               <Award className="w-3 h-3 text-ball-yellow" />
@@ -1726,6 +2088,15 @@ export default function PickleballQueueGenerator() {
                                                 : "Team B"}{" "}
                                               won!
                                             </div>
+                                          ) : matchType === "winners" ? (
+                                            <span className="inline-flex items-center gap-1 bg-[#e2f13c]/20 text-[#e2f13c] border border-[#e2f13c]/40 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
+                                              <Sparkles className="w-2.5 h-2.5 text-[#e2f13c]" />
+                                              Winners Match
+                                            </span>
+                                          ) : matchType === "losers" ? (
+                                            <span className="inline-flex items-center gap-1 bg-white/15 text-white/90 border border-white/25 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
+                                              Losers Match
+                                            </span>
                                           ) : (
                                             <span className="text-[9px] font-bold text-white/85">
                                               Doubles 2v2
@@ -2082,26 +2453,31 @@ export default function PickleballQueueGenerator() {
                 </div>
               )}
 
-              {/* ACTION: GENERATE MORE ROUNDS */}
+              {/* ACTION: GENERATE NEXT ROUND */}
               {rounds.length > 0 && (
-                <div className="flex justify-center pt-2">
+                <div className="flex flex-col items-center gap-2 pt-2">
                   <button
                     id="btn-generate-more"
-                    onClick={() =>
-                      generateMoreRounds(
-                        getRoundsCountBasedOnPlayers(players.length),
-                      )
-                    }
-                    className="inline-flex items-center gap-2 px-6 py-3.5 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-xl cursor-pointer"
+                    onClick={() => generateMoreRounds(1)}
+                    aria-disabled={Boolean(unfinishedRound)}
+                    className={`inline-flex items-center gap-2 px-6 py-3.5 border-2 text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-xl cursor-pointer ${
+                      unfinishedRound
+                        ? "bg-slate-100 hover:bg-slate-200 text-slate-500 border-slate-300 shadow-none"
+                        : "bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-[#3e6b39]"
+                    }`}
                   >
-                    <Plus className="w-4 h-4 text-[#3e6b39]" strokeWidth={3} />
-                    Generate another set of rounds (
-                    {getRoundsCountBasedOnPlayers(players.length)} Round
-                    {getRoundsCountBasedOnPlayers(players.length) > 1
-                      ? "s"
-                      : ""}
-                    )
+                    <Plus
+                      className={`w-4 h-4 ${unfinishedRound ? "text-slate-400" : "text-[#3e6b39]"}`}
+                      strokeWidth={3}
+                    />
+                    Generate Next Round (Round {rounds.length + 1})
                   </button>
+                  {unfinishedRound && (
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Select a winner in Round {unfinishedRound.id} above to
+                      generate Round {rounds.length + 1}.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
