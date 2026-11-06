@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import {
   Plus,
+  Minus,
   Trash2,
   Users,
   Shuffle,
@@ -47,6 +48,7 @@ interface CourtMatchup {
   teamA: [string, string]; // [player1Id, player2Id]
   teamB: [string, string]; // [player1Id, player2Id]
   winner?: "teamA" | "teamB";
+  startedInRound?: number;
 }
 
 interface Round {
@@ -74,6 +76,7 @@ export default function PickleballQueueGenerator() {
   const [players, setPlayers] = useState<Player[]>([]);
   const [lockedPairs, setLockedPairs] = useState<LockedPair[]>([]);
   const [rounds, setRounds] = useState<Round[]>([]);
+  const [courtCount, setCourtCount] = useState<number>(1);
   const [playerInput, setPlayerInput] = useState("");
   const [selectedForLock, setSelectedForLock] = useState<string[]>([]);
 
@@ -90,6 +93,10 @@ export default function PickleballQueueGenerator() {
   const [showConfirmReset, setShowConfirmReset] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [activeMobileTab, setActiveMobileTab] = useState<
+    "courts" | "players" | "stats"
+  >("players");
+  const [isPastMatchesOpen, setIsPastMatchesOpen] = useState(false);
 
   // Drag and Drop State
   const [draggingSlot, setDraggingSlot] = useState<SlotDetails | null>(null);
@@ -109,10 +116,10 @@ export default function PickleballQueueGenerator() {
   const pastMatchesScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!pastMatchesScrollRef.current) return;
+    if (!pastMatchesScrollRef.current || !isPastMatchesOpen) return;
     const el = pastMatchesScrollRef.current;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [rounds.length]);
+  }, [rounds.length, isPastMatchesOpen]);
 
   // ==========================================
   // HELPER FUNCTIONS & TOASTS
@@ -141,6 +148,7 @@ export default function PickleballQueueGenerator() {
         const storedPlayers = localStorage.getItem("pb_players");
         const storedLocks = localStorage.getItem("pb_locks");
         const storedRounds = localStorage.getItem("pb_rounds");
+        const storedCourtCount = localStorage.getItem("pb_court_count");
         const storedDiscriminationMode = localStorage.getItem(
           "pb_discrimination_mode",
         );
@@ -151,9 +159,29 @@ export default function PickleballQueueGenerator() {
           "pb_discrimination_mixups",
         );
 
-        if (storedPlayers) setPlayers(JSON.parse(storedPlayers));
+        if (storedPlayers) {
+          const parsedPlayers: Player[] = JSON.parse(storedPlayers);
+          setPlayers(parsedPlayers);
+          if (parsedPlayers.length >= 4) {
+            setActiveMobileTab("courts");
+          }
+        }
         if (storedLocks) setLockedPairs(JSON.parse(storedLocks));
-        if (storedRounds) setRounds(JSON.parse(storedRounds));
+        if (storedRounds) {
+          const parsedRounds: Round[] = JSON.parse(storedRounds);
+          setRounds(parsedRounds);
+          if (!storedCourtCount && parsedRounds.length > 0) {
+            const lastRoundCourts =
+              parsedRounds[parsedRounds.length - 1].courts.length;
+            if (lastRoundCourts > 1) setCourtCount(lastRoundCourts);
+          }
+        }
+        if (storedCourtCount) {
+          const parsedCount = JSON.parse(storedCourtCount);
+          if (typeof parsedCount === "number" && parsedCount >= 1) {
+            setCourtCount(parsedCount);
+          }
+        }
         if (storedDiscriminationMode) {
           setDiscriminationMode(JSON.parse(storedDiscriminationMode));
         }
@@ -183,6 +211,7 @@ export default function PickleballQueueGenerator() {
       localStorage.setItem("pb_players", JSON.stringify(players));
       localStorage.setItem("pb_locks", JSON.stringify(lockedPairs));
       localStorage.setItem("pb_rounds", JSON.stringify(rounds));
+      localStorage.setItem("pb_court_count", JSON.stringify(courtCount));
       localStorage.setItem(
         "pb_discrimination_mode",
         JSON.stringify(discriminationMode),
@@ -208,6 +237,7 @@ export default function PickleballQueueGenerator() {
     players,
     lockedPairs,
     rounds,
+    courtCount,
     discriminationMode,
     discriminatedIds,
     allowDiscriminationMixups,
@@ -413,10 +443,24 @@ export default function PickleballQueueGenerator() {
       // Auto-pregenerate 1 round immediately if we reached 4+ players and no rounds exist
       if (updatedPlayers.length >= 4 && rounds.length === 0) {
         generateMoreRounds(1, updatedPlayers, []);
+        setActiveMobileTab("courts");
         showToastNotification(
           `Welcome! Auto-generated initial 1 round of matchups.`,
           "info",
         );
+      } else if (rounds.length > 0) {
+        // Place late-arriving players onto the current round's bench immediately
+        const newIds = validNewPlayers.map((p) => p.id);
+        setRounds((prev) => {
+          if (prev.length === 0) return prev;
+          const updated = [...prev];
+          const lastIdx = updated.length - 1;
+          updated[lastIdx] = {
+            ...updated[lastIdx],
+            sittingOut: [...updated[lastIdx].sittingOut, ...newIds],
+          };
+          return updated;
+        });
       }
     }
 
@@ -431,6 +475,15 @@ export default function PickleballQueueGenerator() {
   const handleRemovePlayer = (id: string) => {
     const playerToRemove = players.find((p) => p.id === id);
     if (!playerToRemove) return;
+
+    const remainingPlayersCount = players.length - 1;
+    const maxPossibleCourts = Math.max(
+      1,
+      Math.floor(remainingPlayersCount / 4),
+    );
+    if (courtCount > maxPossibleCourts) {
+      setCourtCount(maxPossibleCourts);
+    }
 
     // Remove from players list (and reset late-arrival baselines if rounds will be cleared)
     setPlayers((prev) =>
@@ -453,8 +506,11 @@ export default function PickleballQueueGenerator() {
     // It is safer to clear rounds when player count drops below 4 or when a player is removed,
     // or we can dynamically clean rounds. Let's clean the rounds by removing any matches containing them,
     // or benching them, or simply resetting rounds since lineup changes fundamentally alter rotation structure.
+    if (remainingPlayersCount < 4) {
+      setActiveMobileTab("players");
+    }
+
     if (rounds.length > 0) {
-      const remainingPlayersCount = players.length - 1;
       if (remainingPlayersCount < 4) {
         setRounds([]);
         showToastNotification(
@@ -478,6 +534,7 @@ export default function PickleballQueueGenerator() {
     setPlayers([]);
     setLockedPairs([]);
     setRounds([]);
+    setCourtCount(1);
     setSelectedForLock([]);
     setDiscriminationMode(false);
     setDiscriminatedIds([]);
@@ -485,6 +542,8 @@ export default function PickleballQueueGenerator() {
     setIsSelectingDiscriminated(false);
     setPlayerInput("");
     setSelectedSwapSlot(null);
+    setIsPastMatchesOpen(false);
+    setActiveMobileTab("players");
     setShowConfirmReset(false);
     showToastNotification(
       "All players, rounds, and locked pairs have been cleared.",
@@ -563,24 +622,51 @@ export default function PickleballQueueGenerator() {
   // ==========================================
   // MATCHUP ROTATION LOGIC
   // ==========================================
-  // Track any round whose court winner has not been selected yet
+  // Track whether the current active round has at least one finished court ready to advance
+  const currentActiveRound =
+    rounds.length > 0 ? rounds[rounds.length - 1] : null;
+  const finishedCourtsInCurrent = useMemo(
+    () =>
+      currentActiveRound
+        ? currentActiveRound.courts.filter((c) => c.winner !== undefined)
+        : [],
+    [currentActiveRound],
+  );
+  const ongoingCourtsInCurrent = useMemo(
+    () =>
+      currentActiveRound
+        ? currentActiveRound.courts.filter((c) => c.winner === undefined)
+        : [],
+    [currentActiveRound],
+  );
+  // A round blocks advancing only if NO court in the current round has selected a winner yet
   const unfinishedRound = useMemo(
-    () => rounds.find((r) => r.courts.some((c) => c.winner === undefined)),
-    [rounds],
+    () =>
+      currentActiveRound && finishedCourtsInCurrent.length === 0
+        ? currentActiveRound
+        : undefined,
+    [currentActiveRound, finishedCourtsInCurrent],
   );
 
   // Determine whether a court is an All-Winners or All-Losers bracket match
-  // based on each player's most recent decided match prior to this round
+  // based on each player's most recent decided match prior to when this court's match started
   const getCourtMatchType = useCallback(
     (
       roundIndex: number,
       court: CourtMatchup,
     ): "winners" | "losers" | "standard" => {
-      if (players.length <= 4 || roundIndex <= 0) return "standard";
+      const effectiveRoundIdx =
+        court.startedInRound !== undefined
+          ? rounds.findIndex((r) => r.id === court.startedInRound)
+          : roundIndex;
+      const searchFromIdx =
+        effectiveRoundIdx !== -1 ? effectiveRoundIdx : roundIndex;
+
+      if (players.length <= 4 || searchFromIdx <= 0) return "standard";
 
       const courtPlayerIds = [...court.teamA, ...court.teamB];
       const priorOutcomes = courtPlayerIds.map((pid) => {
-        for (let i = roundIndex - 1; i >= 0; i--) {
+        for (let i = searchFromIdx - 1; i >= 0; i--) {
           const prevRound = rounds[i];
           if (!prevRound) continue;
           for (const prevCourt of prevRound.courts) {
@@ -640,6 +726,876 @@ export default function PickleballQueueGenerator() {
     );
   };
 
+  // Core multi-court matchmaking builder: selects 4*K players from availablePlayers,
+  // splits them into K homogeneous courts (Winners vs Losers / Discrimination Mode pods),
+  // and forms balanced 2v2 teams on each court.
+  const buildCourtsFromPool = (
+    availablePlayers: Player[],
+    courtsToFillIds: number[],
+    historyRounds: Round[],
+    allPlayers: Player[],
+    roundIdForStarted: number,
+    activeDiscriminationMode: boolean,
+    activeDiscriminatedIds: string[],
+    activeAllowMixups: boolean,
+  ): {
+    generatedCourts: CourtMatchup[];
+    remainingSittingOutIds: string[];
+  } => {
+    const numCourts = Math.min(
+      courtsToFillIds.length,
+      Math.floor(availablePlayers.length / 4),
+    );
+    if (numCourts <= 0) {
+      return {
+        generatedCourts: [],
+        remainingSittingOutIds: availablePlayers.map((p) => p.id),
+      };
+    }
+
+    const targetCourtIds = courtsToFillIds.slice(0, numCourts);
+    const activeSpots = numCourts * 4;
+    const getPairKey = (idA: string, idB: string) =>
+      idA < idB ? `${idA}|${idB}` : `${idB}|${idA}`;
+
+    // 1. Calculate running stats, recent W/L status, fatigue streaks, and partner history
+    const playerStatsMap = new Map<
+      string,
+      {
+        actualPlayed: number;
+        effectivePlayed: number;
+        satOut: number;
+        lastOutcome: "W" | "L" | "U";
+        lastPartnerId: string | null;
+        consecutivePlayed: number;
+        consecutiveSatOut: number;
+        waitScore: number;
+      }
+    >();
+    const partnerCounts = new Map<string, number>();
+    const opponentCounts = new Map<string, number>();
+
+    allPlayers.forEach((p) => {
+      playerStatsMap.set(p.id, {
+        actualPlayed: 0,
+        effectivePlayed: p.baselinePlayed ?? 0,
+        satOut: 0,
+        lastOutcome: "U",
+        lastPartnerId: null,
+        consecutivePlayed: 0,
+        consecutiveSatOut: 0,
+        waitScore: 0,
+      });
+    });
+
+    historyRounds.forEach((round) => {
+      round.courts.forEach((court) => {
+        const [a0, a1] = court.teamA;
+        const [b0, b1] = court.teamB;
+
+        const pairKeyA = getPairKey(a0, a1);
+        const pairKeyB = getPairKey(b0, b1);
+        partnerCounts.set(pairKeyA, (partnerCounts.get(pairKeyA) || 0) + 1);
+        partnerCounts.set(pairKeyB, (partnerCounts.get(pairKeyB) || 0) + 1);
+
+        [
+          [a0, b0],
+          [a0, b1],
+          [a1, b0],
+          [a1, b1],
+        ].forEach(([pX, pY]) => {
+          const oppKey = getPairKey(pX, pY);
+          opponentCounts.set(oppKey, (opponentCounts.get(oppKey) || 0) + 1);
+        });
+
+        court.teamA.forEach((id) => {
+          const stats = playerStatsMap.get(id);
+          if (stats) {
+            stats.actualPlayed++;
+            stats.lastPartnerId = id === a0 ? a1 : a0;
+            if (court.winner === "teamA") stats.lastOutcome = "W";
+            else if (court.winner === "teamB") stats.lastOutcome = "L";
+          }
+        });
+
+        court.teamB.forEach((id) => {
+          const stats = playerStatsMap.get(id);
+          if (stats) {
+            stats.actualPlayed++;
+            stats.lastPartnerId = id === b0 ? b1 : b0;
+            if (court.winner === "teamB") stats.lastOutcome = "W";
+            else if (court.winner === "teamA") stats.lastOutcome = "L";
+          }
+        });
+      });
+
+      round.sittingOut.forEach((id) => {
+        const stats = playerStatsMap.get(id);
+        if (stats) stats.satOut++;
+      });
+    });
+
+    // Compute effective play counts and backwards consecutive play / rest streaks
+    allPlayers.forEach((p) => {
+      const stats = playerStatsMap.get(p.id);
+      if (!stats) return;
+
+      stats.effectivePlayed = (p.baselinePlayed ?? 0) + stats.actualPlayed;
+
+      let consecutivePlayed = 0;
+      for (let i = historyRounds.length - 1; i >= 0; i--) {
+        const rd = historyRounds[i];
+        const playedInRound = rd.courts.some(
+          (c) => c.teamA.includes(p.id) || c.teamB.includes(p.id),
+        );
+        const satOutInRound = rd.sittingOut.includes(p.id);
+        if (playedInRound) {
+          consecutivePlayed++;
+        } else if (satOutInRound) {
+          break;
+        }
+      }
+
+      let consecutiveSatOut = 0;
+      for (let i = historyRounds.length - 1; i >= 0; i--) {
+        const rd = historyRounds[i];
+        const playedInRound = rd.courts.some(
+          (c) => c.teamA.includes(p.id) || c.teamB.includes(p.id),
+        );
+        if (playedInRound) break;
+        if (rd.sittingOut.includes(p.id)) {
+          consecutiveSatOut++;
+        }
+      }
+
+      stats.consecutivePlayed = consecutivePlayed;
+      stats.consecutiveSatOut = consecutiveSatOut;
+      stats.waitScore =
+        stats.actualPlayed === 0 ? historyRounds.length + 1 : consecutiveSatOut;
+    });
+
+    // 2. Prepare entities from availablePlayers (locked pairs are size-2 units, solo players are size-1 units)
+    const activeLockedPairs = lockedPairs.filter(
+      ([idA, idB]) =>
+        availablePlayers.some((p) => p.id === idA) &&
+        availablePlayers.some((p) => p.id === idB),
+    );
+    const lockedIds = new Set(activeLockedPairs.flat());
+
+    type EntityUnit = {
+      id: string;
+      players: Player[];
+      size: number;
+    };
+
+    const entities: EntityUnit[] = [];
+
+    activeLockedPairs.forEach(([idA, idB]) => {
+      const pA = availablePlayers.find((p) => p.id === idA)!;
+      const pB = availablePlayers.find((p) => p.id === idB)!;
+      entities.push({
+        id: `lock_${idA}_${idB}`,
+        players: [pA, pB],
+        size: 2,
+      });
+    });
+
+    availablePlayers.forEach((p) => {
+      if (!lockedIds.has(p.id)) {
+        entities.push({
+          id: `player_${p.id}`,
+          players: [p],
+          size: 1,
+        });
+      }
+    });
+
+    // Sort entities by play priority so subset enumeration visits high-priority combinations first
+    entities.sort((entA, entB) => {
+      const avgPlayedA =
+        entA.players.reduce(
+          (acc, p) => acc + (playerStatsMap.get(p.id)?.effectivePlayed ?? 0),
+          0,
+        ) / entA.size;
+      const avgPlayedB =
+        entB.players.reduce(
+          (acc, p) => acc + (playerStatsMap.get(p.id)?.effectivePlayed ?? 0),
+          0,
+        ) / entB.size;
+      if (avgPlayedA !== avgPlayedB) return avgPlayedA - avgPlayedB;
+      const maxStreakA = Math.max(
+        ...entA.players.map(
+          (p) => playerStatsMap.get(p.id)?.consecutivePlayed ?? 0,
+        ),
+      );
+      const maxStreakB = Math.max(
+        ...entB.players.map(
+          (p) => playerStatsMap.get(p.id)?.consecutivePlayed ?? 0,
+        ),
+      );
+      return maxStreakA - maxStreakB;
+    });
+
+    // 3. Select activeSpots (4 * numCourts) players from availablePlayers
+    const P = availablePlayers.length;
+    const benchAfter = P - activeSpots;
+
+    const validCourtSubsets: EntityUnit[][] = [];
+    const MAX_SUBSETS = 4000;
+
+    function findCourtSubsets(
+      currentIdx: number,
+      currentSum: number,
+      currentSet: EntityUnit[],
+    ) {
+      if (validCourtSubsets.length >= MAX_SUBSETS) return;
+      if (currentSum === activeSpots) {
+        validCourtSubsets.push([...currentSet]);
+        return;
+      }
+      if (currentSum > activeSpots || currentIdx >= entities.length) return;
+
+      const ent = entities[currentIdx];
+      if (currentSum + ent.size <= activeSpots) {
+        currentSet.push(ent);
+        findCourtSubsets(currentIdx + 1, currentSum + ent.size, currentSet);
+        currentSet.pop();
+      }
+
+      findCourtSubsets(currentIdx + 1, currentSum, currentSet);
+    }
+
+    findCourtSubsets(0, 0, []);
+
+    // Streak cap based on available pool size vs active spots:
+    // For 1 court (4 spots): P >= 9 -> 1, P >= 6 -> 2, P === 5 -> 4, P <= 4 -> Infinity
+    const streakCap =
+      benchAfter > activeSpots
+        ? 1
+        : benchAfter >= activeSpots / 2
+          ? 2
+          : benchAfter >= 1
+            ? 4
+            : Number.POSITIVE_INFINITY;
+
+    const getSingleCourtPoolScore = (
+      wCount: number,
+      lCount: number,
+      uCount: number,
+    ) => {
+      if (allPlayers.length <= 4) return 0;
+      if (wCount === 4 || lCount === 4) return 60; // Pure All-Winners or All-Losers court
+      if (uCount === 4) return 55; // 4 unplayed players
+      if ((wCount === 3 && uCount === 1) || (lCount === 3 && uCount === 1))
+        return 50;
+      if ((wCount === 2 && uCount === 2) || (lCount === 2 && uCount === 2))
+        return 45;
+      if ((wCount === 1 && uCount === 3) || (lCount === 1 && uCount === 3))
+        return 40;
+      if ((wCount === 3 && lCount === 1) || (lCount === 3 && wCount === 1))
+        return 30;
+      if (wCount >= 1 && lCount >= 1 && uCount >= 1)
+        return 20 + Math.max(wCount, lCount);
+      return 10; // 2 Winners + 2 Losers mixed court
+    };
+
+    const getMultiCourtPoolScore = (
+      wCount: number,
+      lCount: number,
+      uCount: number,
+    ) => {
+      if (numCourts === 1) {
+        return getSingleCourtPoolScore(wCount, lCount, uCount);
+      }
+      // Greedily pack homogeneous 4-player courts from W, L, U and sum their scores
+      let remW = wCount;
+      let remL = lCount;
+      let remU = uCount;
+      let totalScore = 0;
+      let courtsPacked = 0;
+
+      while (remW >= 4 && courtsPacked < numCourts) {
+        totalScore += 60;
+        remW -= 4;
+        courtsPacked++;
+      }
+      while (remL >= 4 && courtsPacked < numCourts) {
+        totalScore += 60;
+        remL -= 4;
+        courtsPacked++;
+      }
+      while (remU >= 4 && courtsPacked < numCourts) {
+        totalScore += 55;
+        remU -= 4;
+        courtsPacked++;
+      }
+
+      while (courtsPacked < numCourts) {
+        const takeW = Math.min(4, remW);
+        remW -= takeW;
+        const takeU = Math.min(4 - takeW, remU);
+        remU -= takeU;
+        const takeL = Math.min(4 - takeW - takeU, remL);
+        remL -= takeL;
+        totalScore += getSingleCourtPoolScore(takeW, takeL, takeU);
+        courtsPacked++;
+      }
+
+      return totalScore;
+    };
+
+    // Discrimination Mode pod grouping parameters
+    const activeDiscriminatedSet = new Set(
+      activeDiscriminationMode
+        ? allPlayers
+            .filter((p) => activeDiscriminatedIds.includes(p.id))
+            .map((p) => p.id)
+        : [],
+    );
+    const availTagged = availablePlayers.filter((p) =>
+      activeDiscriminatedSet.has(p.id),
+    ).length;
+    const availUntagged = P - availTagged;
+    const taggedStreakCap =
+      availTagged >= 9
+        ? 1
+        : availTagged >= 6
+          ? 2
+          : availTagged === 5
+            ? 4
+            : Number.POSITIVE_INFINITY;
+    const untaggedStreakCap =
+      availUntagged >= 9
+        ? 1
+        : availUntagged >= 6
+          ? 2
+          : availUntagged === 5
+            ? 4
+            : Number.POSITIVE_INFINITY;
+    const isDiscriminationActive =
+      activeDiscriminationMode && availTagged > 0 && availUntagged > 0;
+    const targetTaggedOnCourt = Math.min(activeSpots, availTagged);
+    const targetUntaggedOnCourt = Math.min(activeSpots, availUntagged);
+
+    let chosenSubsetEntities: EntityUnit[] = [];
+    let chosenCourtPlayers: Player[] = [];
+
+    if (validCourtSubsets.length > 0) {
+      const scoredSubsets = validCourtSubsets.map((subset) => {
+        const courtPlayers = subset.flatMap((ent) => ent.players);
+        let streakViolations = 0;
+        let sumEffectivePlayed = 0;
+        let maxEffectivePlayed = 0;
+        let wCount = 0;
+        let lCount = 0;
+        let uCount = 0;
+        let activeConsecutiveCount = 0;
+        let maxConsecutiveStreak = 0;
+        let totalWaitScore = 0;
+        let taggedCount = 0;
+
+        courtPlayers.forEach((p) => {
+          const isTaggedPlayer = activeDiscriminatedSet.has(p.id);
+          if (isTaggedPlayer) taggedCount++;
+
+          const playerEffectiveCap =
+            isDiscriminationActive && !activeAllowMixups
+              ? isTaggedPlayer
+                ? taggedStreakCap
+                : untaggedStreakCap
+              : streakCap;
+
+          const s = playerStatsMap.get(p.id)!;
+          if (s.consecutivePlayed >= playerEffectiveCap) streakViolations++;
+          sumEffectivePlayed += s.effectivePlayed;
+          if (s.effectivePlayed > maxEffectivePlayed) {
+            maxEffectivePlayed = s.effectivePlayed;
+          }
+          if (s.lastOutcome === "W") wCount++;
+          else if (s.lastOutcome === "L") lCount++;
+          else uCount++;
+          if (s.consecutivePlayed >= 1) activeConsecutiveCount++;
+          if (s.consecutivePlayed > maxConsecutiveStreak) {
+            maxConsecutiveStreak = s.consecutivePlayed;
+          }
+          totalWaitScore += s.waitScore;
+        });
+
+        const untaggedCount = courtPlayers.length - taggedCount;
+        let discriminationViolations = 0;
+        if (isDiscriminationActive) {
+          if (numCourts === 1) {
+            discriminationViolations = Math.min(
+              targetTaggedOnCourt - taggedCount,
+              targetUntaggedOnCourt - untaggedCount,
+            );
+          } else {
+            // For multiple courts, multiples of 4 form pure pod courts (0 violations).
+            // Remainder on the mixed court is penalized unless all available members of a pod are already included.
+            const remT = taggedCount % 4;
+            const remU = untaggedCount % 4;
+            if (remT === 0) {
+              discriminationViolations = 0;
+            } else if (
+              taggedCount === availTagged ||
+              untaggedCount === availUntagged
+            ) {
+              discriminationViolations = 0;
+            } else {
+              discriminationViolations = Math.min(remT, remU);
+            }
+          }
+        }
+
+        const hasTaggedGroup =
+          isDiscriminationActive &&
+          (taggedCount === targetTaggedOnCourt ||
+            (numCourts > 1 && taggedCount >= 4 && taggedCount % 4 === 0))
+            ? 1
+            : 0;
+
+        const poolScore = getMultiCourtPoolScore(wCount, lCount, uCount);
+        const rand = Math.random();
+
+        return {
+          subset,
+          courtPlayers,
+          discriminationViolations,
+          hasTaggedGroup,
+          streakViolations,
+          sumEffectivePlayed,
+          maxEffectivePlayed,
+          poolScore,
+          activeConsecutiveCount,
+          maxConsecutiveStreak,
+          totalWaitScore,
+          rand,
+        };
+      });
+
+      scoredSubsets.sort((a, b) => {
+        if (activeAllowMixups) {
+          if (a.streakViolations !== b.streakViolations) {
+            return a.streakViolations - b.streakViolations;
+          }
+          if (a.sumEffectivePlayed !== b.sumEffectivePlayed) {
+            return a.sumEffectivePlayed - b.sumEffectivePlayed;
+          }
+          if (a.maxEffectivePlayed !== b.maxEffectivePlayed) {
+            return a.maxEffectivePlayed - b.maxEffectivePlayed;
+          }
+          if (a.discriminationViolations !== b.discriminationViolations) {
+            return a.discriminationViolations - b.discriminationViolations;
+          }
+        } else {
+          if (a.discriminationViolations !== b.discriminationViolations) {
+            return a.discriminationViolations - b.discriminationViolations;
+          }
+          if (a.streakViolations !== b.streakViolations) {
+            return a.streakViolations - b.streakViolations;
+          }
+          if (a.sumEffectivePlayed !== b.sumEffectivePlayed) {
+            return a.sumEffectivePlayed - b.sumEffectivePlayed;
+          }
+          if (a.maxEffectivePlayed !== b.maxEffectivePlayed) {
+            return a.maxEffectivePlayed - b.maxEffectivePlayed;
+          }
+        }
+        if (b.poolScore !== a.poolScore) {
+          return b.poolScore - a.poolScore;
+        }
+        if (a.activeConsecutiveCount !== b.activeConsecutiveCount) {
+          return a.activeConsecutiveCount - b.activeConsecutiveCount;
+        }
+        if (a.maxConsecutiveStreak !== b.maxConsecutiveStreak) {
+          return a.maxConsecutiveStreak - b.maxConsecutiveStreak;
+        }
+        if (b.totalWaitScore !== a.totalWaitScore) {
+          return b.totalWaitScore - a.totalWaitScore;
+        }
+        if (b.hasTaggedGroup !== a.hasTaggedGroup) {
+          return b.hasTaggedGroup - a.hasTaggedGroup;
+        }
+        return b.rand - a.rand;
+      });
+
+      chosenSubsetEntities = scoredSubsets[0].subset;
+      chosenCourtPlayers = scoredSubsets[0].courtPlayers;
+    } else {
+      chosenCourtPlayers = [...availablePlayers]
+        .sort((a, b) => {
+          const sA = playerStatsMap.get(a.id)!;
+          const sB = playerStatsMap.get(b.id)!;
+          if (sA.effectivePlayed !== sB.effectivePlayed) {
+            return sA.effectivePlayed - sB.effectivePlayed;
+          }
+          return sA.consecutivePlayed - sB.consecutivePlayed;
+        })
+        .slice(0, activeSpots);
+      chosenSubsetEntities = chosenCourtPlayers.map((p) => ({
+        id: `player_${p.id}`,
+        players: [p],
+        size: 1,
+      }));
+    }
+
+    const activePlayerIdSet = new Set(chosenCourtPlayers.map((p) => p.id));
+    const remainingSittingOutIds = availablePlayers
+      .filter((p) => !activePlayerIdSet.has(p.id))
+      .map((p) => p.id);
+
+    // 4. Split the chosen entities into `numCourts` individual 4-player court groups
+    // while keeping locked pairs together, separating Discrimination Mode pods,
+    // and grouping Winners onto one court and Losers onto another court.
+    const scoreFourPlayerGroup = (groupPlayers: Player[]) => {
+      let taggedInCourt = 0;
+      let wInCourt = 0;
+      let lInCourt = 0;
+      let uInCourt = 0;
+      let repeatInteractions = 0;
+
+      for (let i = 0; i < groupPlayers.length; i++) {
+        const p = groupPlayers[i];
+        if (activeDiscriminatedSet.has(p.id)) taggedInCourt++;
+        const outcome = playerStatsMap.get(p.id)?.lastOutcome;
+        if (outcome === "W") wInCourt++;
+        else if (outcome === "L") lInCourt++;
+        else uInCourt++;
+
+        for (let j = i + 1; j < groupPlayers.length; j++) {
+          const key = getPairKey(p.id, groupPlayers[j].id);
+          repeatInteractions +=
+            (partnerCounts.get(key) || 0) * 2 + (opponentCounts.get(key) || 0);
+        }
+      }
+
+      const discrimViolations = isDiscriminationActive
+        ? Math.min(taggedInCourt, 4 - taggedInCourt)
+        : 0;
+      const poolScore = getSingleCourtPoolScore(wInCourt, lInCourt, uInCourt);
+
+      return {
+        discrimViolations,
+        poolScore,
+        repeatInteractions,
+        wInCourt,
+        lInCourt,
+        taggedInCourt,
+      };
+    };
+
+    const splitEntitiesIntoCourts = (
+      poolEntities: EntityUnit[],
+      courtsNeeded: number,
+    ): Player[][] => {
+      if (courtsNeeded <= 1) {
+        return [poolEntities.flatMap((e) => e.players)];
+      }
+
+      // Enumerate all ways to form the next 4-player court that includes poolEntities[0]
+      // (fixing poolEntities[0] avoids evaluating symmetric court permutations)
+      const firstEnt = poolEntities[0];
+      const restEntities = poolEntities.slice(1);
+      const candidateFirstCourts: Array<{
+        pickedIndices: number[];
+        courtPlayers: Player[];
+      }> = [];
+
+      const findFourSum = (
+        idx: number,
+        currentSize: number,
+        picked: number[],
+      ) => {
+        if (currentSize === 4) {
+          const courtPlayers = [
+            ...firstEnt.players,
+            ...picked.flatMap((i) => restEntities[i].players),
+          ];
+          candidateFirstCourts.push({
+            pickedIndices: [...picked],
+            courtPlayers,
+          });
+          return;
+        }
+        if (currentSize > 4 || idx >= restEntities.length) return;
+
+        if (currentSize + restEntities[idx].size <= 4) {
+          picked.push(idx);
+          findFourSum(idx + 1, currentSize + restEntities[idx].size, picked);
+          picked.pop();
+        }
+        findFourSum(idx + 1, currentSize, picked);
+      };
+
+      findFourSum(0, firstEnt.size, []);
+
+      if (candidateFirstCourts.length === 0) {
+        // Fallback slice into chunks of 4 players
+        const flat = poolEntities.flatMap((e) => e.players);
+        const chunks: Player[][] = [];
+        for (let i = 0; i < courtsNeeded; i++) {
+          chunks.push(flat.slice(i * 4, (i + 1) * 4));
+        }
+        return chunks;
+      }
+
+      if (courtsNeeded === 2) {
+        // Evaluate exact 2-court split (at most 35 candidates)
+        let bestSplit: Player[][] = [];
+        let bestDiscrim = Number.POSITIVE_INFINITY;
+        let bestPool = Number.NEGATIVE_INFINITY;
+        let bestRepeats = Number.POSITIVE_INFINITY;
+        let bestRand = -1;
+
+        candidateFirstCourts.forEach(({ pickedIndices, courtPlayers: c1 }) => {
+          const pickedSet = new Set(pickedIndices);
+          const c2 = restEntities
+            .filter((_, idx) => !pickedSet.has(idx))
+            .flatMap((e) => e.players);
+
+          const s1 = scoreFourPlayerGroup(c1);
+          const s2 = scoreFourPlayerGroup(c2);
+
+          const totalDiscrim = s1.discrimViolations + s2.discrimViolations;
+          const totalPool = s1.poolScore + s2.poolScore;
+          const totalRepeats = s1.repeatInteractions + s2.repeatInteractions;
+          const rand = Math.random();
+
+          const isBetter =
+            totalDiscrim < bestDiscrim ||
+            (totalDiscrim === bestDiscrim && totalPool > bestPool) ||
+            (totalDiscrim === bestDiscrim &&
+              totalPool === bestPool &&
+              totalRepeats < bestRepeats) ||
+            (totalDiscrim === bestDiscrim &&
+              totalPool === bestPool &&
+              totalRepeats === bestRepeats &&
+              rand > bestRand);
+
+          if (isBetter) {
+            bestDiscrim = totalDiscrim;
+            bestPool = totalPool;
+            bestRepeats = totalRepeats;
+            bestRand = rand;
+            bestSplit = [c1, c2];
+          }
+        });
+
+        return bestSplit;
+      }
+
+      // For 3+ courts, pick the best next 4-player court and recurse on the remaining entities
+      const scoredCandidates = candidateFirstCourts.map(
+        ({ pickedIndices, courtPlayers }) => {
+          const s = scoreFourPlayerGroup(courtPlayers);
+          return {
+            pickedIndices,
+            courtPlayers,
+            ...s,
+            rand: Math.random(),
+          };
+        },
+      );
+
+      scoredCandidates.sort((a, b) => {
+        if (a.discrimViolations !== b.discrimViolations) {
+          return a.discrimViolations - b.discrimViolations;
+        }
+        if (b.poolScore !== a.poolScore) {
+          return b.poolScore - a.poolScore;
+        }
+        if (a.repeatInteractions !== b.repeatInteractions) {
+          return a.repeatInteractions - b.repeatInteractions;
+        }
+        return b.rand - a.rand;
+      });
+
+      const bestFirst = scoredCandidates[0];
+      const pickedSet = new Set(bestFirst.pickedIndices);
+      const remainingEntities = restEntities.filter(
+        (_, idx) => !pickedSet.has(idx),
+      );
+
+      return [
+        bestFirst.courtPlayers,
+        ...splitEntitiesIntoCourts(remainingEntities, courtsNeeded - 1),
+      ];
+    };
+
+    const courtGroups = splitEntitiesIntoCourts(
+      chosenSubsetEntities,
+      numCourts,
+    );
+
+    // Order the court groups so Winners courts (or Tagged pods) appear on lower court numbers first
+    if (courtGroups.length > 1) {
+      courtGroups.sort((gA, gB) => {
+        const sA = scoreFourPlayerGroup(gA);
+        const sB = scoreFourPlayerGroup(gB);
+        const netWA = sA.wInCourt - sA.lInCourt;
+        const netWB = sB.wInCourt - sB.lInCourt;
+        if (netWB !== netWA) return netWB - netWA;
+        if (sB.taggedInCourt !== sA.taggedInCourt) {
+          return sB.taggedInCourt - sA.taggedInCourt;
+        }
+        return 0;
+      });
+    }
+
+    // 5. Form balanced 2v2 teams within each 4-player court while rotating unlocked partners
+    const isLockedTeam = (idA: string, idB: string) =>
+      activeLockedPairs.some(
+        (pair) => pair.includes(idA) && pair.includes(idB),
+      );
+
+    const getOutcomeWeight = (id: string) => {
+      const outcome = playerStatsMap.get(id)?.lastOutcome;
+      if (outcome === "W") return 1;
+      if (outcome === "L") return -1;
+      return 0;
+    };
+
+    const generatedCourts: CourtMatchup[] = courtGroups.map(
+      (courtPlayers, courtIdx) => {
+        const [p0, p1, p2, p3] = courtPlayers.map((p) => p.id);
+        const courtIdSet = new Set([p0, p1, p2, p3]);
+        const partitions: Array<[[string, string], [string, string]]> = [
+          [
+            [p0, p1],
+            [p2, p3],
+          ],
+          [
+            [p0, p2],
+            [p1, p3],
+          ],
+          [
+            [p0, p3],
+            [p1, p2],
+          ],
+        ];
+
+        const scoredPartitions = partitions.map(([t1, t2]) => {
+          // 1) Never split locked pairs that are on the court
+          let lockedViolations = 0;
+          activeLockedPairs.forEach(([idA, idB]) => {
+            if (courtIdSet.has(idA) && courtIdSet.has(idB)) {
+              const togetherOnT1 = t1.includes(idA) && t1.includes(idB);
+              const togetherOnT2 = t2.includes(idA) && t2.includes(idB);
+              if (!togetherOnT1 && !togetherOnT2) lockedViolations++;
+            }
+          });
+
+          // 2) On mixed Discrimination Mode courts (e.g. 2 tagged + 2 untagged), split evenly across both teams (1+1 vs 1+1)
+          const taggedT1 =
+            (activeDiscriminatedSet.has(t1[0]) ? 1 : 0) +
+            (activeDiscriminatedSet.has(t1[1]) ? 1 : 0);
+          const taggedT2 =
+            (activeDiscriminatedSet.has(t2[0]) ? 1 : 0) +
+            (activeDiscriminatedSet.has(t2[1]) ? 1 : 0);
+          const taggedBalanceDiff = isDiscriminationActive
+            ? Math.abs(taggedT1 - taggedT2)
+            : 0;
+
+          // 3) On mixed W/L courts (e.g. 2W + 2L), balance into 1W + 1L vs 1W + 1L
+          const weightT1 = getOutcomeWeight(t1[0]) + getOutcomeWeight(t1[1]);
+          const weightT2 = getOutcomeWeight(t2[0]) + getOutcomeWeight(t2[1]);
+          const balanceDiff = Math.abs(weightT1 - weightT2);
+
+          // 4) For unlocked teammates, rotate partners (avoid immediate & frequent repeat partnerships)
+          let immediatePartnerRepeats = 0;
+          let historicalPartnerRepeats = 0;
+
+          if (!isLockedTeam(t1[0], t1[1])) {
+            const s0 = playerStatsMap.get(t1[0]);
+            const s1 = playerStatsMap.get(t1[1]);
+            if (s0?.lastPartnerId === t1[1] || s1?.lastPartnerId === t1[0]) {
+              immediatePartnerRepeats++;
+            }
+            historicalPartnerRepeats +=
+              partnerCounts.get(getPairKey(t1[0], t1[1])) || 0;
+          }
+
+          if (!isLockedTeam(t2[0], t2[1])) {
+            const s0 = playerStatsMap.get(t2[0]);
+            const s1 = playerStatsMap.get(t2[1]);
+            if (s0?.lastPartnerId === t2[1] || s1?.lastPartnerId === t2[0]) {
+              immediatePartnerRepeats++;
+            }
+            historicalPartnerRepeats +=
+              partnerCounts.get(getPairKey(t2[0], t2[1])) || 0;
+          }
+
+          // 5) Secondary variety: minimize repeat opponent pairings
+          const historicalOpponentRepeats =
+            (opponentCounts.get(getPairKey(t1[0], t2[0])) || 0) +
+            (opponentCounts.get(getPairKey(t1[0], t2[1])) || 0) +
+            (opponentCounts.get(getPairKey(t1[1], t2[0])) || 0) +
+            (opponentCounts.get(getPairKey(t1[1], t2[1])) || 0);
+
+          return {
+            t1,
+            t2,
+            lockedViolations,
+            taggedBalanceDiff,
+            balanceDiff,
+            immediatePartnerRepeats,
+            historicalPartnerRepeats,
+            historicalOpponentRepeats,
+            rand: Math.random(),
+            swapSides: Math.random() < 0.5,
+            flipA: Math.random() < 0.5,
+            flipB: Math.random() < 0.5,
+          };
+        });
+
+        scoredPartitions.sort((a, b) => {
+          if (a.lockedViolations !== b.lockedViolations) {
+            return a.lockedViolations - b.lockedViolations;
+          }
+          if (a.taggedBalanceDiff !== b.taggedBalanceDiff) {
+            return a.taggedBalanceDiff - b.taggedBalanceDiff;
+          }
+          if (a.balanceDiff !== b.balanceDiff) {
+            return a.balanceDiff - b.balanceDiff;
+          }
+          if (a.immediatePartnerRepeats !== b.immediatePartnerRepeats) {
+            return a.immediatePartnerRepeats - b.immediatePartnerRepeats;
+          }
+          if (a.historicalPartnerRepeats !== b.historicalPartnerRepeats) {
+            return a.historicalPartnerRepeats - b.historicalPartnerRepeats;
+          }
+          if (a.historicalOpponentRepeats !== b.historicalOpponentRepeats) {
+            return a.historicalOpponentRepeats - b.historicalOpponentRepeats;
+          }
+          return b.rand - a.rand;
+        });
+
+        const best = scoredPartitions[0];
+        const rawTeamA = best.swapSides ? best.t2 : best.t1;
+        const rawTeamB = best.swapSides ? best.t1 : best.t2;
+
+        const teamA: [string, string] = best.flipA
+          ? [rawTeamA[0], rawTeamA[1]]
+          : [rawTeamA[1], rawTeamA[0]];
+        const teamB: [string, string] = best.flipB
+          ? [rawTeamB[0], rawTeamB[1]]
+          : [rawTeamB[1], rawTeamB[0]];
+
+        return {
+          id: targetCourtIds[courtIdx],
+          teamA,
+          teamB,
+          startedInRound: roundIdForStarted,
+        };
+      },
+    );
+
+    return {
+      generatedCourts,
+      remainingSittingOutIds,
+    };
+  };
+
   const generateMoreRounds = (
     countToGenerate = 1,
     overridePlayers = players,
@@ -647,6 +1603,7 @@ export default function PickleballQueueGenerator() {
     overrideDiscriminationMode = discriminationMode,
     overrideDiscriminatedIds = discriminatedIds,
     overrideAllowMixups = allowDiscriminationMixups,
+    overrideCourtCount = courtCount,
   ) => {
     if (overridePlayers.length < 4) {
       showToastNotification(
@@ -656,570 +1613,304 @@ export default function PickleballQueueGenerator() {
       return;
     }
 
-    // Require selecting the winner of any active round before generating the next round
+    // Require selecting the winner on at least one active court before generating the next round
     if (overrideRounds.length > 0) {
-      const pendingRound = overrideRounds.find((r) =>
-        r.courts.some((c) => c.winner === undefined),
+      const lastRound = overrideRounds[overrideRounds.length - 1];
+      const anyCourtFinished = lastRound.courts.some(
+        (c) => c.winner !== undefined,
       );
-      if (pendingRound) {
+      if (!anyCourtFinished) {
         setCollapsedRounds((prev) => ({
           ...prev,
-          [pendingRound.id]: false,
+          [lastRound.id]: false,
         }));
         showToastNotification(
-          `Please select a winner for Round ${pendingRound.id} before generating the next round.`,
+          lastRound.courts.length > 1
+            ? `Please select a winner on at least one court in Round ${lastRound.id} before generating the next match.`
+            : `Please select a winner for Round ${lastRound.id} before generating the next round.`,
           "info",
         );
         return;
       }
     }
 
-    const getPairKey = (idA: string, idB: string) =>
-      idA < idB ? `${idA}|${idB}` : `${idB}|${idA}`;
-
     let tempRounds = [...overrideRounds];
+    const effectiveCourtCount = Math.max(
+      1,
+      Math.min(overrideCourtCount, Math.floor(overridePlayers.length / 4)),
+    );
 
     for (let r = 0; r < countToGenerate; r++) {
-      // 1. Calculate running stats, recent W/L status, fatigue streaks, and partner history
-      const playerStatsMap = new Map<
-        string,
-        {
-          actualPlayed: number;
-          effectivePlayed: number;
-          satOut: number;
-          lastOutcome: "W" | "L" | "U";
-          lastPartnerId: string | null;
-          consecutivePlayed: number;
-          consecutiveSatOut: number;
-          waitScore: number;
-        }
-      >();
-      const partnerCounts = new Map<string, number>();
-      const opponentCounts = new Map<string, number>();
+      const nextRoundId = tempRounds.length + 1;
 
-      overridePlayers.forEach((p) => {
-        playerStatsMap.set(p.id, {
-          actualPlayed: 0,
-          effectivePlayed: p.baselinePlayed ?? 0,
-          satOut: 0,
-          lastOutcome: "U",
-          lastPartnerId: null,
-          consecutivePlayed: 0,
-          consecutiveSatOut: 0,
-          waitScore: 0,
-        });
-      });
-
-      tempRounds.forEach((round) => {
-        round.courts.forEach((court) => {
-          const [a0, a1] = court.teamA;
-          const [b0, b1] = court.teamB;
-
-          // Record partnership history
-          const pairKeyA = getPairKey(a0, a1);
-          const pairKeyB = getPairKey(b0, b1);
-          partnerCounts.set(pairKeyA, (partnerCounts.get(pairKeyA) || 0) + 1);
-          partnerCounts.set(pairKeyB, (partnerCounts.get(pairKeyB) || 0) + 1);
-
-          // Record opponent matchup history
-          [
-            [a0, b0],
-            [a0, b1],
-            [a1, b0],
-            [a1, b1],
-          ].forEach(([pX, pY]) => {
-            const oppKey = getPairKey(pX, pY);
-            opponentCounts.set(oppKey, (opponentCounts.get(oppKey) || 0) + 1);
-          });
-
-          court.teamA.forEach((id) => {
-            const stats = playerStatsMap.get(id);
-            if (stats) {
-              stats.actualPlayed++;
-              stats.lastPartnerId = id === a0 ? a1 : a0;
-              if (court.winner === "teamA") stats.lastOutcome = "W";
-              else if (court.winner === "teamB") stats.lastOutcome = "L";
-            }
-          });
-
-          court.teamB.forEach((id) => {
-            const stats = playerStatsMap.get(id);
-            if (stats) {
-              stats.actualPlayed++;
-              stats.lastPartnerId = id === b0 ? b1 : b0;
-              if (court.winner === "teamB") stats.lastOutcome = "W";
-              else if (court.winner === "teamA") stats.lastOutcome = "L";
-            }
-          });
-        });
-
-        round.sittingOut.forEach((id) => {
-          const stats = playerStatsMap.get(id);
-          if (stats) stats.satOut++;
-        });
-      });
-
-      // Compute effective play counts and backwards consecutive play / rest streaks
-      overridePlayers.forEach((p) => {
-        const stats = playerStatsMap.get(p.id);
-        if (!stats) return;
-
-        stats.effectivePlayed = (p.baselinePlayed ?? 0) + stats.actualPlayed;
-
-        let consecutivePlayed = 0;
-        for (let i = tempRounds.length - 1; i >= 0; i--) {
-          const rd = tempRounds[i];
-          const playedInRound = rd.courts.some(
-            (c) => c.teamA.includes(p.id) || c.teamB.includes(p.id),
-          );
-          if (playedInRound) {
-            consecutivePlayed++;
-          } else {
-            break;
-          }
-        }
-
-        let consecutiveSatOut = 0;
-        for (let i = tempRounds.length - 1; i >= 0; i--) {
-          const rd = tempRounds[i];
-          const playedInRound = rd.courts.some(
-            (c) => c.teamA.includes(p.id) || c.teamB.includes(p.id),
-          );
-          if (playedInRound) break;
-          if (rd.sittingOut.includes(p.id)) {
-            consecutiveSatOut++;
-          }
-        }
-
-        stats.consecutivePlayed = consecutivePlayed;
-        stats.consecutiveSatOut = consecutiveSatOut;
-        // Players who have not played any match yet get prompt entry within their baseline tier
-        stats.waitScore =
-          stats.actualPlayed === 0 ? tempRounds.length + 1 : consecutiveSatOut;
-      });
-
-      // 2. Prepare entities (locked pairs are size-2 units, solo players are size-1 units)
-      const activeLockedPairs = lockedPairs.filter(
-        ([idA, idB]) =>
-          overridePlayers.some((p) => p.id === idA) &&
-          overridePlayers.some((p) => p.id === idB),
-      );
-      const lockedIds = new Set(activeLockedPairs.flat());
-
-      const entities: Array<{
-        id: string;
-        players: Player[];
-        size: number;
-      }> = [];
-
-      activeLockedPairs.forEach(([idA, idB]) => {
-        const pA = overridePlayers.find((p) => p.id === idA)!;
-        const pB = overridePlayers.find((p) => p.id === idB)!;
-        entities.push({
-          id: `lock_${idA}_${idB}`,
-          players: [pA, pB],
-          size: 2,
-        });
-      });
-
-      overridePlayers.forEach((p) => {
-        if (!lockedIds.has(p.id)) {
-          entities.push({
-            id: `player_${p.id}`,
-            players: [p],
-            size: 1,
-          });
-        }
-      });
-
-      // 3. Select the 4 active court players (1 court = 4 active spots)
-      const N = overridePlayers.length;
-      const C = 1;
-      const activeSpots = C * 4;
-
-      const validCourtSubsets: (typeof entities)[] = [];
-
-      function findCourtSubsets(
-        currentIdx: number,
-        currentSum: number,
-        currentSet: typeof entities,
-      ) {
-        if (currentSum === activeSpots) {
-          validCourtSubsets.push([...currentSet]);
-          return;
-        }
-        if (currentSum > activeSpots || currentIdx >= entities.length) return;
-
-        const ent = entities[currentIdx];
-        if (currentSum + ent.size <= activeSpots) {
-          currentSet.push(ent);
-          findCourtSubsets(currentIdx + 1, currentSum + ent.size, currentSet);
-          currentSet.pop();
-        }
-
-        findCourtSubsets(currentIdx + 1, currentSum, currentSet);
-      }
-
-      findCourtSubsets(0, 0, []);
-
-      // Streak cap based on roster size:
-      // - 9+ players: strictly avoid consecutive matches (cap = 1)
-      // - 6–8 players: allow max 2-game streak so Winners/Losers can group up (cap = 2)
-      // - 5 players: mathematical lower bound is 4 consecutive games (cap = 4)
-      const streakCap =
-        N >= 9 ? 1 : N >= 6 ? 2 : N === 5 ? 4 : Number.POSITIVE_INFINITY;
-
-      const getPoolGroupingScore = (
-        wCount: number,
-        lCount: number,
-        uCount: number,
-      ) => {
-        if (N <= 4) return 0;
-        if (wCount === 4 || lCount === 4) return 60; // Pure All-Winners or All-Losers court
-        if (uCount === 4) return 55; // 4 unplayed players
-        if ((wCount === 3 && uCount === 1) || (lCount === 3 && uCount === 1))
-          return 50;
-        if ((wCount === 2 && uCount === 2) || (lCount === 2 && uCount === 2))
-          return 45;
-        if ((wCount === 1 && uCount === 3) || (lCount === 1 && uCount === 3))
-          return 40;
-        if ((wCount === 3 && lCount === 1) || (lCount === 3 && wCount === 1))
-          return 30;
-        if (wCount >= 1 && lCount >= 1 && uCount >= 1)
-          return 20 + Math.max(wCount, lCount);
-        return 10; // 2 Winners + 2 Losers mixed court
-      };
-
-      let chosenCourtPlayers: Player[] = [];
-
-      // Discrimination Mode pod grouping parameters
-      const activeDiscriminatedSet = new Set(
-        overrideDiscriminationMode
-          ? overridePlayers
-              .filter((p) => overrideDiscriminatedIds.includes(p.id))
-              .map((p) => p.id)
-          : [],
-      );
-      const totalTagged = activeDiscriminatedSet.size;
-      const totalUntagged = N - totalTagged;
-      const taggedStreakCap =
-        totalTagged >= 9
-          ? 1
-          : totalTagged >= 6
-            ? 2
-            : totalTagged === 5
-              ? 4
-              : Number.POSITIVE_INFINITY;
-      const untaggedStreakCap =
-        totalUntagged >= 9
-          ? 1
-          : totalUntagged >= 6
-            ? 2
-            : totalUntagged === 5
-              ? 4
-              : Number.POSITIVE_INFINITY;
-      const isDiscriminationActive =
-        overrideDiscriminationMode && totalTagged > 0 && totalUntagged > 0;
-      const targetTaggedOnCourt = Math.min(activeSpots, totalTagged);
-      const targetUntaggedOnCourt = Math.min(activeSpots, totalUntagged);
-
-      if (validCourtSubsets.length > 0) {
-        const scoredSubsets = validCourtSubsets.map((subset) => {
-          const courtPlayers = subset.flatMap((ent) => ent.players);
-          let streakViolations = 0;
-          let sumEffectivePlayed = 0;
-          let maxEffectivePlayed = 0;
-          let wCount = 0;
-          let lCount = 0;
-          let uCount = 0;
-          let activeConsecutiveCount = 0;
-          let maxConsecutiveStreak = 0;
-          let totalWaitScore = 0;
-          let taggedCount = 0;
-
-          courtPlayers.forEach((p) => {
-            const isTaggedPlayer = activeDiscriminatedSet.has(p.id);
-            if (isTaggedPlayer) taggedCount++;
-
-            // When strict pod separation (!overrideAllowMixups) is active, evaluate each player's
-            // streak cap relative to their own pod's size so uneven pod sizes still equalize total games played
-            const playerEffectiveCap =
-              isDiscriminationActive && !overrideAllowMixups
-                ? isTaggedPlayer
-                  ? taggedStreakCap
-                  : untaggedStreakCap
-                : streakCap;
-
-            const s = playerStatsMap.get(p.id)!;
-            if (s.consecutivePlayed >= playerEffectiveCap) streakViolations++;
-            sumEffectivePlayed += s.effectivePlayed;
-            if (s.effectivePlayed > maxEffectivePlayed) {
-              maxEffectivePlayed = s.effectivePlayed;
-            }
-            if (s.lastOutcome === "W") wCount++;
-            else if (s.lastOutcome === "L") lCount++;
-            else uCount++;
-            if (s.consecutivePlayed >= 1) activeConsecutiveCount++;
-            if (s.consecutivePlayed > maxConsecutiveStreak) {
-              maxConsecutiveStreak = s.consecutivePlayed;
-            }
-            totalWaitScore += s.waitScore;
-          });
-
-          const untaggedCount = courtPlayers.length - taggedCount;
-          // 0 when the court is a pure 4-player pod (if >=4 in each group)
-          // or groups all available players of a <4 pod together on the same court;
-          // 1 when 3+1 mixed; 2 when 2+2 mixed
-          const discriminationViolations = isDiscriminationActive
-            ? Math.min(
-                targetTaggedOnCourt - taggedCount,
-                targetUntaggedOnCourt - untaggedCount,
-              )
-            : 0;
-          const hasTaggedGroup =
-            isDiscriminationActive && taggedCount === targetTaggedOnCourt
-              ? 1
-              : 0;
-
-          const poolScore = getPoolGroupingScore(wCount, lCount, uCount);
-          const rand = Math.random();
-
-          return {
-            courtPlayers,
-            discriminationViolations,
-            hasTaggedGroup,
-            streakViolations,
-            sumEffectivePlayed,
-            maxEffectivePlayed,
-            poolScore,
-            activeConsecutiveCount,
-            maxConsecutiveStreak,
-            totalWaitScore,
-            rand,
-          };
-        });
-
-        scoredSubsets.sort((a, b) => {
-          if (overrideAllowMixups) {
-            // Mix-ups ON: prioritize equal games played & rest streaks first,
-            // then group as many same-pod players together as possible (4+0 -> 3+1 -> 2+2)
-            if (a.streakViolations !== b.streakViolations) {
-              return a.streakViolations - b.streakViolations;
-            }
-            if (a.sumEffectivePlayed !== b.sumEffectivePlayed) {
-              return a.sumEffectivePlayed - b.sumEffectivePlayed;
-            }
-            if (a.maxEffectivePlayed !== b.maxEffectivePlayed) {
-              return a.maxEffectivePlayed - b.maxEffectivePlayed;
-            }
-            if (a.discriminationViolations !== b.discriminationViolations) {
-              return a.discriminationViolations - b.discriminationViolations;
-            }
-          } else {
-            // Mix-ups OFF (Strict): keep pods separate first, then balance games played & streaks
-            if (a.discriminationViolations !== b.discriminationViolations) {
-              return a.discriminationViolations - b.discriminationViolations;
-            }
-            if (a.streakViolations !== b.streakViolations) {
-              return a.streakViolations - b.streakViolations;
-            }
-            if (a.sumEffectivePlayed !== b.sumEffectivePlayed) {
-              return a.sumEffectivePlayed - b.sumEffectivePlayed;
-            }
-            if (a.maxEffectivePlayed !== b.maxEffectivePlayed) {
-              return a.maxEffectivePlayed - b.maxEffectivePlayed;
-            }
-          }
-          if (b.poolScore !== a.poolScore) {
-            return b.poolScore - a.poolScore;
-          }
-          if (a.activeConsecutiveCount !== b.activeConsecutiveCount) {
-            return a.activeConsecutiveCount - b.activeConsecutiveCount;
-          }
-          if (a.maxConsecutiveStreak !== b.maxConsecutiveStreak) {
-            return a.maxConsecutiveStreak - b.maxConsecutiveStreak;
-          }
-          if (b.totalWaitScore !== a.totalWaitScore) {
-            return b.totalWaitScore - a.totalWaitScore;
-          }
-          if (b.hasTaggedGroup !== a.hasTaggedGroup) {
-            return b.hasTaggedGroup - a.hasTaggedGroup;
-          }
-          return b.rand - a.rand;
-        });
-
-        chosenCourtPlayers = scoredSubsets[0].courtPlayers;
-      } else {
-        // Defensive fallback if subsets were somehow empty
-        chosenCourtPlayers = [...overridePlayers]
-          .sort((a, b) => {
-            const sA = playerStatsMap.get(a.id)!;
-            const sB = playerStatsMap.get(b.id)!;
-            if (sA.effectivePlayed !== sB.effectivePlayed) {
-              return sA.effectivePlayed - sB.effectivePlayed;
-            }
-            return sA.consecutivePlayed - sB.consecutivePlayed;
-          })
-          .slice(0, activeSpots);
-      }
-
-      const activePlayerIdSet = new Set(chosenCourtPlayers.map((p) => p.id));
-      const sittingOutIds = overridePlayers
-        .filter((p) => !activePlayerIdSet.has(p.id))
-        .map((p) => p.id);
-
-      // 4. Form balanced 2v2 teams among the 4 selected players while rotating unlocked partners
-      const [p0, p1, p2, p3] = chosenCourtPlayers.map((p) => p.id);
-      const partitions: Array<[[string, string], [string, string]]> = [
-        [
-          [p0, p1],
-          [p2, p3],
-        ],
-        [
-          [p0, p2],
-          [p1, p3],
-        ],
-        [
-          [p0, p3],
-          [p1, p2],
-        ],
-      ];
-
-      const isLockedTeam = (idA: string, idB: string) =>
-        activeLockedPairs.some(
-          (pair) => pair.includes(idA) && pair.includes(idB),
+      if (tempRounds.length === 0) {
+        // Initial round generation: fill all configured courts (1..effectiveCourtCount)
+        const courtIds = Array.from(
+          { length: effectiveCourtCount },
+          (_, i) => i + 1,
+        );
+        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool(
+          overridePlayers,
+          courtIds,
+          [],
+          overridePlayers,
+          nextRoundId,
+          overrideDiscriminationMode,
+          overrideDiscriminatedIds,
+          overrideAllowMixups,
         );
 
-      const getOutcomeWeight = (id: string) => {
-        const outcome = playerStatsMap.get(id)?.lastOutcome;
-        if (outcome === "W") return 1;
-        if (outcome === "L") return -1;
-        return 0;
-      };
-
-      const scoredPartitions = partitions.map(([t1, t2]) => {
-        // 1) Never split locked pairs that are on the court
-        let lockedViolations = 0;
-        activeLockedPairs.forEach(([idA, idB]) => {
-          if (activePlayerIdSet.has(idA) && activePlayerIdSet.has(idB)) {
-            const togetherOnT1 = t1.includes(idA) && t1.includes(idB);
-            const togetherOnT2 = t2.includes(idA) && t2.includes(idB);
-            if (!togetherOnT1 && !togetherOnT2) lockedViolations++;
-          }
+        tempRounds.push({
+          id: nextRoundId,
+          courts: generatedCourts,
+          sittingOut: remainingSittingOutIds,
         });
+      } else {
+        // Advancing from an existing round:
+        // Courts with a winner selected are archived into the completed round,
+        // while unfinished courts continue playing in the new round!
+        const prevRound = tempRounds[tempRounds.length - 1];
+        const finishedCourts = prevRound.courts.filter(
+          (c) => c.winner !== undefined,
+        );
+        const ongoingCourts = prevRound.courts.filter(
+          (c) => c.winner === undefined,
+        );
 
-        // 2) On mixed Discrimination Mode courts (e.g. 2 tagged + 2 untagged), split evenly across both teams (1+1 vs 1+1)
-        const taggedT1 =
-          (activeDiscriminatedSet.has(t1[0]) ? 1 : 0) +
-          (activeDiscriminatedSet.has(t1[1]) ? 1 : 0);
-        const taggedT2 =
-          (activeDiscriminatedSet.has(t2[0]) ? 1 : 0) +
-          (activeDiscriminatedSet.has(t2[1]) ? 1 : 0);
-        const taggedBalanceDiff = isDiscriminationActive
-          ? Math.abs(taggedT1 - taggedT2)
-          : 0;
-
-        // 3) On mixed W/L courts (e.g. 2W + 2L), balance into 1W + 1L vs 1W + 1L
-        const weightT1 = getOutcomeWeight(t1[0]) + getOutcomeWeight(t1[1]);
-        const weightT2 = getOutcomeWeight(t2[0]) + getOutcomeWeight(t2[1]);
-        const balanceDiff = Math.abs(weightT1 - weightT2);
-
-        // 4) For unlocked teammates, rotate partners (avoid immediate & frequent repeat partnerships)
-        let immediatePartnerRepeats = 0;
-        let historicalPartnerRepeats = 0;
-
-        if (!isLockedTeam(t1[0], t1[1])) {
-          const s0 = playerStatsMap.get(t1[0]);
-          const s1 = playerStatsMap.get(t1[1]);
-          if (s0?.lastPartnerId === t1[1] || s1?.lastPartnerId === t1[0]) {
-            immediatePartnerRepeats++;
-          }
-          historicalPartnerRepeats +=
-            partnerCounts.get(getPairKey(t1[0], t1[1])) || 0;
-        }
-
-        if (!isLockedTeam(t2[0], t2[1])) {
-          const s0 = playerStatsMap.get(t2[0]);
-          const s1 = playerStatsMap.get(t2[1]);
-          if (s0?.lastPartnerId === t2[1] || s1?.lastPartnerId === t2[0]) {
-            immediatePartnerRepeats++;
-          }
-          historicalPartnerRepeats +=
-            partnerCounts.get(getPairKey(t2[0], t2[1])) || 0;
-        }
-
-        // 5) Secondary variety: minimize repeat opponent pairings
-        const historicalOpponentRepeats =
-          (opponentCounts.get(getPairKey(t1[0], t2[0])) || 0) +
-          (opponentCounts.get(getPairKey(t1[0], t2[1])) || 0) +
-          (opponentCounts.get(getPairKey(t1[1], t2[0])) || 0) +
-          (opponentCounts.get(getPairKey(t1[1], t2[1])) || 0);
-
-        return {
-          t1,
-          t2,
-          lockedViolations,
-          taggedBalanceDiff,
-          balanceDiff,
-          immediatePartnerRepeats,
-          historicalPartnerRepeats,
-          historicalOpponentRepeats,
-          rand: Math.random(),
-          swapSides: Math.random() < 0.5,
-          flipA: Math.random() < 0.5,
-          flipB: Math.random() < 0.5,
+        // Archive only the finished court(s) in the previous round so ongoing courts aren't double-counted
+        const archivedPrevRound: Round = {
+          ...prevRound,
+          courts: finishedCourts,
         };
-      });
+        tempRounds[tempRounds.length - 1] = archivedPrevRound;
 
-      scoredPartitions.sort((a, b) => {
-        if (a.lockedViolations !== b.lockedViolations) {
-          return a.lockedViolations - b.lockedViolations;
-        }
-        if (a.taggedBalanceDiff !== b.taggedBalanceDiff) {
-          return a.taggedBalanceDiff - b.taggedBalanceDiff;
-        }
-        if (a.balanceDiff !== b.balanceDiff) {
-          return a.balanceDiff - b.balanceDiff;
-        }
-        if (a.immediatePartnerRepeats !== b.immediatePartnerRepeats) {
-          return a.immediatePartnerRepeats - b.immediatePartnerRepeats;
-        }
-        if (a.historicalPartnerRepeats !== b.historicalPartnerRepeats) {
-          return a.historicalPartnerRepeats - b.historicalPartnerRepeats;
-        }
-        if (a.historicalOpponentRepeats !== b.historicalOpponentRepeats) {
-          return a.historicalOpponentRepeats - b.historicalOpponentRepeats;
-        }
-        return b.rand - a.rand;
-      });
+        // Players on ongoing courts stay on their courts; everyone else is available for the new match(es)
+        const busyPlayerIds = new Set(
+          ongoingCourts.flatMap((c) => [...c.teamA, ...c.teamB]),
+        );
+        const availablePlayers = overridePlayers.filter(
+          (p) => !busyPlayerIds.has(p.id),
+        );
 
-      const best = scoredPartitions[0];
-      const rawTeamA = best.swapSides ? best.t2 : best.t1;
-      const rawTeamB = best.swapSides ? best.t1 : best.t2;
+        // Determine which court IDs need new matchups
+        const ongoingCourtIdSet = new Set(ongoingCourts.map((c) => c.id));
+        const allTargetCourtIds = Array.from(
+          { length: Math.max(effectiveCourtCount, ongoingCourts.length) },
+          (_, i) => i + 1,
+        );
+        const courtsToFillIds = allTargetCourtIds.filter(
+          (id) => !ongoingCourtIdSet.has(id),
+        );
 
-      const teamA: [string, string] = best.flipA
-        ? [rawTeamA[0], rawTeamA[1]]
-        : [rawTeamA[1], rawTeamA[0]];
-      const teamB: [string, string] = best.flipB
-        ? [rawTeamB[0], rawTeamB[1]]
-        : [rawTeamB[1], rawTeamB[0]];
+        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool(
+          availablePlayers,
+          courtsToFillIds,
+          tempRounds,
+          overridePlayers,
+          nextRoundId,
+          overrideDiscriminationMode,
+          overrideDiscriminatedIds,
+          overrideAllowMixups,
+        );
 
-      const courtsList: CourtMatchup[] = [
-        {
-          id: 1,
-          teamA,
-          teamB,
-        },
-      ];
+        const combinedCourts = [...ongoingCourts, ...generatedCourts].sort(
+          (a, b) => a.id - b.id,
+        );
 
-      tempRounds.push({
-        id: tempRounds.length + 1,
-        courts: courtsList,
-        sittingOut: sittingOutIds,
-      });
+        tempRounds.push({
+          id: nextRoundId,
+          courts: combinedCourts,
+          sittingOut: remainingSittingOutIds,
+        });
+      }
     }
 
     setRounds(tempRounds);
+  };
+
+  // Add another court immediately (pulls 4 players from the current bench if a round is active)
+  const handleAddCourt = () => {
+    const nextCourtCount = courtCount + 1;
+    const requiredPlayers = nextCourtCount * 4;
+
+    if (players.length < requiredPlayers) {
+      showToastNotification(
+        `Need at least ${requiredPlayers} players to open Court ${nextCourtCount} (4 players per court).`,
+        "info",
+      );
+      return;
+    }
+
+    setCourtCount(nextCourtCount);
+
+    if (rounds.length > 0) {
+      const lastIdx = rounds.length - 1;
+      const currentRound = rounds[lastIdx];
+
+      if (currentRound.sittingOut.length >= 4) {
+        const benchPlayers = currentRound.sittingOut
+          .map((id) => players.find((p) => p.id === id))
+          .filter((p): p is Player => Boolean(p));
+
+        if (benchPlayers.length >= 4) {
+          const usedIds = new Set(currentRound.courts.map((c) => c.id));
+          let newCourtId = 1;
+          while (usedIds.has(newCourtId)) newCourtId++;
+
+          const { generatedCourts, remainingSittingOutIds } =
+            buildCourtsFromPool(
+              benchPlayers,
+              [newCourtId],
+              rounds.slice(0, -1),
+              players,
+              currentRound.id,
+              discriminationMode,
+              discriminatedIds,
+              allowDiscriminationMixups,
+            );
+
+          if (generatedCourts.length > 0) {
+            const updatedRound: Round = {
+              ...currentRound,
+              courts: [...currentRound.courts, ...generatedCourts].sort(
+                (a, b) => a.id - b.id,
+              ),
+              sittingOut: remainingSittingOutIds,
+            };
+            const updatedRounds = [...rounds];
+            updatedRounds[lastIdx] = updatedRound;
+            setRounds(updatedRounds);
+            showToastNotification(
+              `Added Court ${newCourtId}! 4 players pulled from the bench.`,
+              "success",
+            );
+            return;
+          }
+        }
+      }
+    }
+
+    showToastNotification(
+      `Added Court ${nextCourtCount}!`,
+      "success",
+    );
+  };
+
+  // Remove a court and return its 4 players to the current bench
+  const handleRemoveCourt = (targetCourtId?: number) => {
+    if (courtCount <= 1 && (!currentActiveRound || currentActiveRound.courts.length <= 1)) {
+      return;
+    }
+
+    const nextCourtCount = Math.max(1, courtCount - 1);
+    setCourtCount(nextCourtCount);
+    setSelectedSwapSlot(null);
+
+    if (rounds.length > 0) {
+      const lastIdx = rounds.length - 1;
+      const currentRound = rounds[lastIdx];
+
+      if (currentRound.courts.length > 1) {
+        // Choose which court to remove: explicit targetCourtId, or highest-numbered unfinished court, or last court
+        let courtToRemove =
+          targetCourtId !== undefined
+            ? currentRound.courts.find((c) => c.id === targetCourtId)
+            : undefined;
+
+        if (!courtToRemove) {
+          const unfinished = [...currentRound.courts]
+            .reverse()
+            .find((c) => c.winner === undefined);
+          courtToRemove =
+            unfinished || currentRound.courts[currentRound.courts.length - 1];
+        }
+
+        const returnedPlayers = [
+          ...courtToRemove.teamA,
+          ...courtToRemove.teamB,
+        ];
+        const remainingCourts = currentRound.courts
+          .filter((c) => c.id !== courtToRemove!.id)
+          .map((c, idx) => ({
+            ...c,
+            id: idx + 1,
+          }));
+
+        const updatedRound: Round = {
+          ...currentRound,
+          courts: remainingCourts,
+          sittingOut: [...currentRound.sittingOut, ...returnedPlayers],
+        };
+
+        const updatedRounds = [...rounds];
+        updatedRounds[lastIdx] = updatedRound;
+        setRounds(updatedRounds);
+        showToastNotification(
+          `Removed Court ${courtToRemove.id}. Players returned to the bench.`,
+          "info",
+        );
+        return;
+      }
+    }
+
+    showToastNotification(
+      `Court count set to ${nextCourtCount}.`,
+      "info",
+    );
+  };
+
+  // Refresh any newly generated unfinished courts in the current round when Discrimination Mode settings change
+  const refreshCurrentRoundForDiscrimination = (
+    nextMode: boolean,
+    nextIds: string[],
+    nextAllowMixups: boolean,
+  ) => {
+    if (players.length < 4 || rounds.length === 0) return;
+
+    const lastIdx = rounds.length - 1;
+    const currentRound = rounds[lastIdx];
+
+    // Refresh courts that started in this round and don't have a winner yet
+    const refreshableCourts = currentRound.courts.filter(
+      (c) =>
+        c.winner === undefined &&
+        (c.startedInRound ?? currentRound.id) === currentRound.id,
+    );
+    if (refreshableCourts.length === 0) return;
+
+    const keptCourts = currentRound.courts.filter(
+      (c) =>
+        !(
+          c.winner === undefined &&
+          (c.startedInRound ?? currentRound.id) === currentRound.id
+        ),
+    );
+    const busyIds = new Set(
+      keptCourts.flatMap((c) => [...c.teamA, ...c.teamB]),
+    );
+    const availablePlayers = players.filter((p) => !busyIds.has(p.id));
+    const courtsToFillIds = refreshableCourts.map((c) => c.id);
+
+    const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool(
+      availablePlayers,
+      courtsToFillIds,
+      rounds.slice(0, -1),
+      players,
+      currentRound.id,
+      nextMode,
+      nextIds,
+      nextAllowMixups,
+    );
+
+    const updatedRound: Round = {
+      ...currentRound,
+      courts: [...keptCourts, ...generatedCourts].sort((a, b) => a.id - b.id),
+      sittingOut: remainingSittingOutIds,
+    };
+
+    const updatedRounds = [...rounds];
+    updatedRounds[lastIdx] = updatedRound;
+    setRounds(updatedRounds);
   };
 
   const handleToggleDiscriminationMode = () => {
@@ -1249,21 +1940,11 @@ export default function PickleballQueueGenerator() {
       );
     }
 
-    // Refresh the active unplayed round if one exists so the lineup reflects the change immediately
-    if (
-      players.length >= 4 &&
-      rounds.length > 0 &&
-      rounds[rounds.length - 1].courts.every((c) => c.winner === undefined)
-    ) {
-      generateMoreRounds(
-        1,
-        players,
-        rounds.slice(0, -1),
-        next,
-        discriminatedIds,
-        allowDiscriminationMixups,
-      );
-    }
+    refreshCurrentRoundForDiscrimination(
+      next,
+      discriminatedIds,
+      allowDiscriminationMixups,
+    );
   };
 
   const handleToggleDiscriminatedPlayer = (id: string) => {
@@ -1273,17 +1954,8 @@ export default function PickleballQueueGenerator() {
       : [...discriminatedIds, id];
     setDiscriminatedIds(next);
 
-    // Refresh the active unplayed round if one exists so the lineup reflects the selection immediately
-    if (
-      discriminationMode &&
-      players.length >= 4 &&
-      rounds.length > 0 &&
-      rounds[rounds.length - 1].courts.every((c) => c.winner === undefined)
-    ) {
-      generateMoreRounds(
-        1,
-        players,
-        rounds.slice(0, -1),
+    if (discriminationMode) {
+      refreshCurrentRoundForDiscrimination(
         discriminationMode,
         next,
         allowDiscriminationMixups,
@@ -1302,16 +1974,8 @@ export default function PickleballQueueGenerator() {
       "info",
     );
 
-    if (
-      discriminationMode &&
-      players.length >= 4 &&
-      rounds.length > 0 &&
-      rounds[rounds.length - 1].courts.every((c) => c.winner === undefined)
-    ) {
-      generateMoreRounds(
-        1,
-        players,
-        rounds.slice(0, -1),
+    if (discriminationMode) {
+      refreshCurrentRoundForDiscrimination(
         discriminationMode,
         discriminatedIds,
         next,
@@ -1321,16 +1985,8 @@ export default function PickleballQueueGenerator() {
 
   const handleClearDiscriminated = () => {
     setDiscriminatedIds([]);
-    if (
-      discriminationMode &&
-      players.length >= 4 &&
-      rounds.length > 0 &&
-      rounds[rounds.length - 1].courts.every((c) => c.winner === undefined)
-    ) {
-      generateMoreRounds(
-        1,
-        players,
-        rounds.slice(0, -1),
+    if (discriminationMode) {
+      refreshCurrentRoundForDiscrimination(
         discriminationMode,
         [],
         allowDiscriminationMixups,
@@ -1608,59 +2264,69 @@ export default function PickleballQueueGenerator() {
   return (
     <div
       id="pb-queue-app"
-      className="font-sans max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8"
+      className="font-sans max-w-7xl mx-auto px-3.5 pt-3 pb-24 sm:px-6 sm:pt-6 lg:px-8 lg:py-8"
     >
       {/* ==========================================
-          HEADER / BRANDING HERO
+          HEADER / BRANDING HERO (COMPACT APP BAR ON MOBILE)
           ========================================== */}
       <header
         id="pb-hero-header"
-        className="relative bg-[#3e6b39] text-white rounded-3xl p-6 sm:p-8 mb-8 overflow-hidden shadow-xl border border-[#2f552b]"
+        className="relative bg-[#3e6b39] text-white rounded-2xl sm:rounded-3xl px-3.5 py-3 sm:p-6 lg:p-8 mb-4 sm:mb-8 overflow-hidden shadow-lg sm:shadow-xl border border-[#2f552b]"
       >
         <div className="absolute top-0 right-0 w-64 h-64 bg-[#e2f13c]/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
         <div className="absolute bottom-0 left-0 w-48 h-48 bg-black/10 rounded-full blur-2xl pointer-events-none -ml-10 -mb-10" />
 
-        <div className="relative flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-          <div className="flex items-start sm:items-center gap-4">
-            <div className="w-12 h-12 bg-[#e2f13c] rounded-full flex items-center justify-center shadow-inner shrink-0 relative scale-102 hover:rotate-45 transition-transform duration-500">
-              <div className="absolute w-1 h-1 bg-black/25 rounded-full left-2.5 top-2.5" />
-              <div className="absolute w-1 h-1 bg-black/25 rounded-full right-2.5 bottom-2.5" />
-              <div className="absolute w-1 h-1 bg-black/25 rounded-full left-2.5 bottom-2.5" />
-              <div className="absolute w-1 h-1 bg-black/25 rounded-full right-2.5 top-2.5" />
-              <div className="absolute w-1 h-1 bg-black/20 rounded-full left-5 top-5" />
+        <div className="relative flex flex-row items-center justify-between gap-3 sm:gap-6">
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+            <div className="w-9 h-9 sm:w-12 sm:h-12 bg-[#e2f13c] rounded-full flex items-center justify-center shadow-inner shrink-0 relative scale-102 hover:rotate-45 transition-transform duration-500">
+              <div className="absolute w-1 h-1 bg-black/25 rounded-full left-2 top-2 sm:left-2.5 sm:top-2.5" />
+              <div className="absolute w-1 h-1 bg-black/25 rounded-full right-2 bottom-2 sm:right-2.5 sm:bottom-2.5" />
+              <div className="absolute w-1 h-1 bg-black/25 rounded-full left-2 bottom-2 sm:left-2.5 sm:bottom-2.5" />
+              <div className="absolute w-1 h-1 bg-black/25 rounded-full right-2 top-2 sm:right-2.5 sm:top-2.5" />
+              <div className="hidden sm:block absolute w-1 h-1 bg-black/20 rounded-full left-5 top-5" />
             </div>
-            <div>
-              <div className="inline-flex items-center gap-2 bg-black/20 px-3 py-1 rounded-full text-xs font-semibold text-[#e2f13c] border border-white/10 mb-2">
+            <div className="min-w-0">
+              <div className="hidden sm:inline-flex items-center gap-2 bg-black/20 px-3 py-1 rounded-full text-xs font-semibold text-[#e2f13c] border border-white/10 mb-2">
                 {/* <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" /> */}
                 BETA
               </div>
-              <h1 className="font-sans text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                Pickleball Queue Generator
-              </h1>
-              <p className="text-[#e2f13c] text-xs font-bold uppercase tracking-widest mt-1">
-                Fair Rotations & Court Lineups
+              <div className="flex items-center gap-1.5">
+                <h1 className="font-sans text-base sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white truncate">
+                  Pickleball Queue
+                  <span className="hidden sm:inline"> Generator</span>
+                </h1>
+                <span className="sm:hidden bg-black/20 px-1.5 py-0.5 rounded-md text-[9px] font-bold text-[#e2f13c] border border-white/10 shrink-0">
+                  BETA
+                </span>
+              </div>
+              <p className="text-[#e2f13c] text-[10px] sm:text-xs font-bold uppercase tracking-widest mt-0.5 sm:mt-1 truncate">
+                Fair Rotations &amp; Court Lineups
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               id="btn-toggle-help"
               onClick={() => setShowHelp(!showHelp)}
-              className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 transition px-4 py-2.5 rounded-xl text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm"
+              className="inline-flex items-center gap-1.5 sm:gap-2 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-4 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
+              title={showHelp ? "Hide Guide" : "How it works"}
             >
-              <HelpCircle className="w-4 h-4 text-[#e2f13c]" />
-              {showHelp ? "Hide Guide" : "How it works"}
+              <HelpCircle className="w-4 h-4 text-[#e2f13c] shrink-0" />
+              <span className="hidden xs:inline sm:inline">
+                {showHelp ? "Hide" : "Guide"}
+              </span>
             </button>
 
             {players.length > 0 && (
               <button
                 id="btn-trigger-reset-confirm"
                 onClick={() => setShowConfirmReset(true)}
-                className="inline-flex items-center gap-2 bg-white/15 hover:bg-red-600 hover:border-red-500 active:scale-98 transition px-4 py-2.5 rounded-xl text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm"
+                className="inline-flex items-center gap-1.5 sm:gap-2 bg-white/15 hover:bg-red-600 hover:border-red-500 active:scale-98 transition px-2.5 py-2 sm:px-4 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
+                title="Reset Board"
               >
-                <RefreshCw className="w-4 h-4" />
-                Reset Board
+                <RefreshCw className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Reset Board</span>
               </button>
             )}
           </div>
@@ -1794,17 +2460,23 @@ export default function PickleballQueueGenerator() {
       {/* ==========================================
           MAIN LAYOUT CONTENT
           ========================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8 items-start">
         {/* ==========================================
             LEFT COLUMN: CONTROLS & PLAYERS
             ========================================== */}
-        <div className="lg:col-span-5 space-y-8">
+        <div
+          className={`lg:col-span-5 space-y-4 sm:space-y-6 lg:space-y-8 ${
+            activeMobileTab === "courts" ? "hidden lg:block" : "block"
+          }`}
+        >
           {/* PLAYER ENTRY CONTAINER */}
           <motion.section
             layout="position"
             transition={{ duration: 0.25, ease: "easeInOut" }}
             id="player-manager-card"
-            className="bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden"
+            className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
+              activeMobileTab === "players" ? "block" : "hidden lg:block"
+            }`}
           >
             <h2 className="text-xl font-bold text-slate-950 mb-1 flex items-center gap-2">
               <Users className="w-5.5 h-5.5 text-[#3e6b39]" />
@@ -1823,7 +2495,7 @@ export default function PickleballQueueGenerator() {
                   placeholder="Enter name or paste list (comma separated)..."
                   value={playerInput}
                   onChange={(e) => setPlayerInput(e.target.value)}
-                  className="w-full pl-4 pr-28 py-3.5 bg-slate-50 border-2 border-slate-200 focus:border-[#3e6b39] focus:bg-white rounded-2xl text-sm font-medium outline-none transition text-slate-950 placeholder:text-slate-400 focus:ring-2 focus:ring-[#3e6b39]/20"
+                  className="w-full pl-4 pr-24 py-3.5 bg-slate-50 border-2 border-slate-200 focus:border-[#3e6b39] focus:bg-white rounded-2xl text-base sm:text-sm font-medium outline-none transition text-slate-950 placeholder:text-slate-400 focus:ring-2 focus:ring-[#3e6b39]/20"
                 />
                 <button
                   id="btn-add-players"
@@ -2180,7 +2852,9 @@ export default function PickleballQueueGenerator() {
                 exit={{ height: 0, opacity: 0, y: -8 }}
                 transition={{ duration: 0.25, ease: "easeInOut" }}
                 id="locked-pairs-card"
-                className="bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden"
+                className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
+                  activeMobileTab === "players" ? "block" : "hidden lg:block"
+                }`}
               >
                 <h2 className="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
                   <Lock className="w-4 h-4 text-[#3e6b39]" />
@@ -2230,7 +2904,7 @@ export default function PickleballQueueGenerator() {
 
           {/* STATS OVERVIEW */}
           <AnimatePresence initial={false}>
-            {players.length > 0 && (
+            {players.length > 0 ? (
               <motion.section
                 layout="position"
                 initial={{ opacity: 0, y: 8 }}
@@ -2238,7 +2912,9 @@ export default function PickleballQueueGenerator() {
                 exit={{ opacity: 0, y: 8 }}
                 transition={{ duration: 0.25, ease: "easeInOut" }}
                 id="roster-stats-card"
-                className="bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden"
+                className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
+                  activeMobileTab === "stats" ? "block" : "hidden lg:block"
+                }`}
               >
                 <h2 className="text-base font-bold text-slate-900 mb-1 flex items-center gap-2">
                   <Award className="w-4.5 h-4.5 text-[#3e6b39]" />
@@ -2249,7 +2925,7 @@ export default function PickleballQueueGenerator() {
                   attempt to balance this history.
                 </p>
 
-                <div className="overflow-x-auto rounded-2xl border border-slate-100 max-h-64 overflow-y-auto scroll-smooth">
+                <div className="overflow-x-auto rounded-2xl border border-slate-100 max-h-[62vh] lg:max-h-64 overflow-y-auto scroll-smooth">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-[#f0f4f0]/60 border-b border-slate-100 text-[#3e6b39] font-bold uppercase tracking-wider">
                       <tr>
@@ -2305,6 +2981,32 @@ export default function PickleballQueueGenerator() {
                   </table>
                 </div>
               </motion.section>
+            ) : (
+              activeMobileTab === "stats" && (
+                <div
+                  id="stats-empty-state-mobile"
+                  className="lg:hidden bg-white rounded-3xl p-6 card-shadow border border-gray-200 text-center flex flex-col items-center justify-center py-12"
+                >
+                  <div className="w-16 h-16 bg-[#f0f4f0] rounded-full flex items-center justify-center text-[#3e6b39] mb-4 border-2 border-[#e2f13c]">
+                    <Award className="w-8 h-8 text-[#3e6b39]" />
+                  </div>
+                  <h3 className="font-sans text-lg font-bold text-slate-900 mb-1.5">
+                    No Player Stats Yet
+                  </h3>
+                  <p className="text-slate-500 text-xs max-w-xs leading-relaxed mb-5">
+                    Add players to the roster and generate rounds to track games
+                    played, wins, losses, and bench rotations.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMobileTab("players")}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] text-xs font-extrabold uppercase tracking-wider rounded-xl border border-[#3e6b39]/30 shadow-xs transition cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Add Players
+                  </button>
+                </div>
+              )
             )}
           </AnimatePresence>
         </div>
@@ -2312,16 +3014,20 @@ export default function PickleballQueueGenerator() {
         {/* ==========================================
             RIGHT COLUMN: COURTS & ROUND MATCHUPS
             ========================================== */}
-        <div className="lg:col-span-7 space-y-8">
+        <div
+          className={`lg:col-span-7 space-y-4 sm:space-y-6 lg:space-y-8 ${
+            activeMobileTab === "courts" ? "block" : "hidden lg:block"
+          }`}
+        >
           {players.length < 4 ? (
             /* PLACEHOLDER WHEN NOT ENOUGH PLAYERS */
             <div
               id="courts-empty-state"
-              className="bg-white rounded-3xl p-4 sm:p-8 card-shadow border border-gray-200 text-center flex flex-col items-center justify-center py-10 sm:py-16"
+              className="bg-white rounded-3xl p-5 sm:p-8 card-shadow border border-gray-200 text-center flex flex-col items-center justify-center py-10 sm:py-16"
             >
-              <div className="w-20 h-20 bg-[#f0f4f0] rounded-full flex items-center justify-center text-[#3e6b39] mb-6 border-4 border-[#e2f13c]">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 bg-[#f0f4f0] rounded-full flex items-center justify-center text-[#3e6b39] mb-5 sm:mb-6 border-4 border-[#e2f13c]">
                 <svg
-                  className="w-10 h-10 text-[#3e6b39]"
+                  className="w-8 h-8 sm:w-10 sm:h-10 text-[#3e6b39]"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -2337,12 +3043,27 @@ export default function PickleballQueueGenerator() {
               <h3 className="font-sans text-xl font-bold text-slate-900 mb-2">
                 Build Your Court Lineup
               </h3>
-              <p className="text-slate-500 text-sm max-w-md leading-relaxed mb-6">
+              <p className="text-slate-500 text-sm max-w-md leading-relaxed mb-5">
                 Pickleball requires a minimum of <b>4 players</b> (2v2) to
-                generate court lineups. Add your playing squad in the left
-                column to configure the game.
+                generate court lineups.{" "}
+                <span className="hidden lg:inline">
+                  Add your playing squad in the left column to configure the
+                  game.
+                </span>
+                <span className="lg:hidden">
+                  You currently have <b>{players.length}</b> of 4 required
+                  players.
+                </span>
               </p>
-              <div className="flex gap-4 text-xs font-bold text-[#3e6b39] bg-[#f0f4f0]/60 border border-[#3e6b39]/10 rounded-2xl px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setActiveMobileTab("players")}
+                className="lg:hidden mb-5 inline-flex items-center gap-2 px-5 py-3 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider rounded-xl shadow-sm transition cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" strokeWidth={2.5} />
+                Go to Players Setup ({players.length}/4)
+              </button>
+              <div className="flex flex-wrap justify-center gap-3 sm:gap-4 text-xs font-bold text-[#3e6b39] bg-[#f0f4f0]/60 border border-[#3e6b39]/10 rounded-2xl px-4 py-3">
                 <span className="flex items-center gap-1">
                   <CheckCircle className="w-4 h-4 text-[#3e6b39]" />{" "}
                   Auto-Rotations
@@ -2359,34 +3080,75 @@ export default function PickleballQueueGenerator() {
             </div>
           ) : (
             /* LIST OF ROUNDS AND COURTS */
-            <div className="space-y-8">
-              <div className="flex items-center justify-between bg-white px-4 sm:px-6 py-4 rounded-3xl shadow-sm border border-slate-200 card-shadow">
+            <div className="space-y-4 sm:space-y-6 lg:space-y-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 bg-white px-4 sm:px-6 py-3.5 sm:py-4 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-200 card-shadow">
                 <div>
-                  <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                    <Grid className="w-5 h-5 text-[#3e6b39]" />
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                    <Grid className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#3e6b39]" />
                     Rotations Dashboard
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-[11px] sm:text-xs text-slate-500 hidden xs:block">
                     Showing generated lineup rounds. Track benched rosters
                     fairly.
                   </p>
                 </div>
 
-                {/* Active Swap Info Banner */}
-                {selectedSwapSlot && (
-                  <div className="animate-pulse bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl flex items-center gap-2 shrink-0">
-                    <ArrowRightLeft className="w-3.5 h-3.5 text-amber-600" />
-                    <span className="text-[10px] font-bold text-amber-800 uppercase">
-                      Swap Pending
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {/* Active Swap Info Banner */}
+                  {selectedSwapSlot && (
+                    <div className="animate-pulse bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl flex items-center gap-2 shrink-0">
+                      <ArrowRightLeft className="w-3.5 h-3.5 text-amber-600" />
+                      <span className="text-[10px] font-bold text-amber-800 uppercase">
+                        Swap Pending
+                      </span>
+                      <button
+                        onClick={() => setSelectedSwapSlot(null)}
+                        className="hover:bg-amber-100 p-0.5 rounded text-amber-700 font-bold text-[10px] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Court Count & Add/Remove Controls */}
+                  <div className="inline-flex items-center gap-1.5 bg-[#f0f4f0]/80 border border-[#3e6b39]/15 px-2.5 py-1.5 rounded-2xl">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#3e6b39] px-1">
+                      Courts: {currentActiveRound ? currentActiveRound.courts.length : courtCount}
                     </span>
+                    {(courtCount > 1 ||
+                      (currentActiveRound &&
+                        currentActiveRound.courts.length > 1)) && (
+                      <button
+                        id="btn-header-remove-court"
+                        type="button"
+                        onClick={() => handleRemoveCourt()}
+                        className="p-1 rounded-lg bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 border border-slate-200 hover:border-red-200 transition cursor-pointer"
+                        title="Remove a court and return its players to the bench"
+                      >
+                        <Minus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                      </button>
+                    )}
                     <button
-                      onClick={() => setSelectedSwapSlot(null)}
-                      className="hover:bg-amber-100 p-0.5 rounded text-amber-700 font-bold text-[10px] cursor-pointer"
+                      id="btn-header-add-court"
+                      type="button"
+                      onClick={handleAddCourt}
+                      aria-disabled={players.length < (courtCount + 1) * 4}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                        players.length >= (courtCount + 1) * 4
+                          ? "bg-[#3e6b39] hover:bg-[#2e5229] text-white shadow-2xs"
+                          : "bg-white/70 text-slate-400 border border-slate-200/80"
+                      }`}
+                      title={
+                        players.length >= (courtCount + 1) * 4
+                          ? `Add Court ${courtCount + 1}`
+                          : `Need ${(courtCount + 1) * 4} players for ${courtCount + 1} courts (${(courtCount + 1) * 4 - players.length} more needed)`
+                      }
                     >
-                      Cancel
+                      <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                      Add Court
                     </button>
                   </div>
-                )}
+                </div>
               </div>
 
               {rounds.length === 0 ? (
@@ -2415,157 +3177,255 @@ export default function PickleballQueueGenerator() {
                 </div>
               ) : (
                 <div id="rounds-list-container" className="space-y-6">
-                  {/* PAST MATCHES (SCROLLABLE COMPACT CARDS) */}
+                  {/* PAST MATCHES (COLLAPSIBLE DRAWER / PILL) */}
                   {rounds.length > 1 &&
                     (() => {
                       const pastRounds = rounds.slice(0, -1);
+                      const hasMultipleCourtsInHistory =
+                        courtCount > 1 ||
+                        rounds.some((r) => r.courts.length > 1);
 
                       return (
                         <div
                           id="past-matches-section"
-                          className="bg-court-green border border-[#2e5229] rounded-3xl p-3.5 sm:p-4 space-y-3 shadow-sm card-shadow"
+                          className="bg-court-green border border-[#2e5229] rounded-2xl sm:rounded-3xl p-3 sm:p-4 shadow-sm card-shadow transition-all"
                         >
-                          <div className="flex items-center justify-between gap-2 px-1">
-                            <span className="text-xs font-extrabold uppercase tracking-wider text-white/95">
-                              Past Matches ({pastRounds.length})
-                            </span>
-                          </div>
-
-                          <div
-                            id="past-matches-scroll"
-                            ref={pastMatchesScrollRef}
-                            className="max-h-[210px] overflow-y-auto pr-1 space-y-2 scroll-smooth"
+                          <button
+                            id="btn-toggle-past-matches"
+                            type="button"
+                            onClick={() =>
+                              setIsPastMatchesOpen((prev) => !prev)
+                            }
+                            className="w-full flex items-center justify-between gap-2 px-1 py-0.5 text-left cursor-pointer select-none"
                           >
-                            {pastRounds.map((pastRound) => {
-                              const pastRoundIndex = rounds.findIndex(
-                                (r) => r.id === pastRound.id,
-                              );
-                              const court = pastRound.courts[0];
-                              const matchType = court
-                                ? getCourtMatchType(pastRoundIndex, court)
-                                : "standard";
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-extrabold uppercase tracking-wider text-white/95">
+                                Past Matches ({pastRounds.length})
+                              </span>
+                              <span className="text-[10px] font-bold bg-black/20 text-[#e2f13c] px-2 py-0.5 rounded-full border border-white/10 truncate">
+                                {isPastMatchesOpen
+                                  ? "Hide history"
+                                  : `Round 1${pastRounds.length > 1 ? `–${pastRounds[pastRounds.length - 1].id}` : ""}`}
+                              </span>
+                            </div>
+                            <ChevronRight
+                              className={`w-4 h-4 text-white/85 shrink-0 transition-transform duration-200 ${
+                                isPastMatchesOpen ? "rotate-90" : ""
+                              }`}
+                            />
+                          </button>
 
-                              return (
+                          <AnimatePresence initial={false}>
+                            {isPastMatchesOpen && (
+                              <motion.div
+                                initial={{ height: 0, opacity: 0 }}
+                                animate={{ height: "auto", opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }}
+                                transition={{
+                                  duration: 0.22,
+                                  ease: "easeInOut",
+                                }}
+                                className="overflow-hidden"
+                              >
                                 <div
-                                  id={`past-round-card-${pastRound.id}`}
-                                  key={`past-round-${pastRound.id}`}
-                                  className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-2xs flex flex-col gap-2"
+                                  id="past-matches-scroll"
+                                  ref={pastMatchesScrollRef}
+                                  className="mt-3 max-h-[210px] overflow-y-auto pr-1 space-y-2 scroll-smooth"
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <span className="text-xs font-bold text-slate-800">
-                                        Round {pastRound.id}
-                                      </span>
-                                      {matchType !== "standard" && (
-                                        <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                                          {matchType === "winners"
-                                            ? "Winners"
-                                            : "Losers"}
-                                        </span>
-                                      )}
-                                    </div>
+                                  {pastRounds.map((pastRound) => {
+                                    const pastRoundIndex = rounds.findIndex(
+                                      (r) => r.id === pastRound.id,
+                                    );
 
-                                    <button
-                                      id={`btn-delete-round-${pastRound.id}`}
-                                      onClick={() =>
-                                        handleDeleteRound(pastRound.id)
-                                      }
-                                      className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-500 rounded-lg transition cursor-pointer shrink-0"
-                                      title="Delete Round"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-
-                                  {court && (
-                                    <div className="grid grid-cols-11 items-center gap-1.5 text-xs">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleSetCourtWinner(
-                                            pastRound.id,
-                                            court.id,
-                                            "teamA",
-                                          )
-                                        }
-                                        className={`col-span-5 px-2.5 py-1.5 rounded-xl border text-left transition flex items-center justify-between gap-1.5 cursor-pointer ${
-                                          court.winner === "teamA"
-                                            ? "bg-emerald-50/90 hover:bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold shadow-2xs"
-                                            : court.winner === "teamB"
-                                              ? "bg-slate-50/60 hover:bg-slate-100 border-slate-200/70 text-slate-400"
-                                              : "bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-600"
-                                        }`}
-                                        title="Click to toggle Team A as Winner"
+                                    return (
+                                      <div
+                                        id={`past-round-card-${pastRound.id}`}
+                                        key={`past-round-${pastRound.id}`}
+                                        className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-2xs flex flex-col gap-2"
                                       >
-                                        <span className="truncate text-[11px]">
-                                          {court.teamA.map((pid, i) => (
-                                            <React.Fragment key={pid}>
-                                              {i > 0 && " & "}
-                                              <span
-                                                className={
-                                                  isPlayerDiscriminated(pid)
-                                                    ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
-                                                    : ""
-                                                }
-                                              >
-                                                {getPlayerName(pid)}
-                                              </span>
-                                            </React.Fragment>
-                                          ))}
-                                        </span>
-                                        {court.winner === "teamA" && (
-                                          <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                        )}
-                                      </button>
+                                        <div className="flex items-center justify-between gap-2">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <span className="text-xs font-bold text-slate-800">
+                                              Round {pastRound.id}
+                                            </span>
+                                            {pastRound.courts.length === 1 &&
+                                              !hasMultipleCourtsInHistory &&
+                                              (() => {
+                                                const singleMatchType =
+                                                  getCourtMatchType(
+                                                    pastRoundIndex,
+                                                    pastRound.courts[0],
+                                                  );
+                                                return singleMatchType !==
+                                                  "standard" ? (
+                                                  <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                                                    {singleMatchType ===
+                                                    "winners"
+                                                      ? "Winners"
+                                                      : "Losers"}
+                                                  </span>
+                                                ) : null;
+                                              })()}
+                                          </div>
 
-                                      <div className="col-span-1 text-center text-[9px] font-black uppercase text-slate-400">
-                                        vs
+                                          <button
+                                            id={`btn-delete-round-${pastRound.id}`}
+                                            onClick={() =>
+                                              handleDeleteRound(pastRound.id)
+                                            }
+                                            className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-500 rounded-lg transition cursor-pointer shrink-0"
+                                            title="Delete Round"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+
+                                        <div className="space-y-2">
+                                          {pastRound.courts.map((court) => {
+                                            const matchType = getCourtMatchType(
+                                              pastRoundIndex,
+                                              court,
+                                            );
+                                            const showCourtBadge =
+                                              hasMultipleCourtsInHistory ||
+                                              pastRound.courts.length > 1 ||
+                                              court.id > 1;
+
+                                            return (
+                                              <div
+                                                key={`past-court-${pastRound.id}-${court.id}`}
+                                                className="space-y-1"
+                                              >
+                                                {showCourtBadge && (
+                                                  <div className="flex items-center gap-1.5">
+                                                    <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#3e6b39] bg-[#f0f4f0] px-1.5 py-0.5 rounded">
+                                                      Court {court.id}
+                                                    </span>
+                                                    {matchType !==
+                                                      "standard" && (
+                                                      <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                                        {matchType === "winners"
+                                                          ? "Winners"
+                                                          : "Losers"}
+                                                      </span>
+                                                    )}
+                                                  </div>
+                                                )}
+
+                                                <div className="grid grid-cols-11 items-center gap-1.5 text-xs">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      handleSetCourtWinner(
+                                                        pastRound.id,
+                                                        court.id,
+                                                        "teamA",
+                                                      )
+                                                    }
+                                                    className={`col-span-5 px-2.5 py-1.5 rounded-xl border text-left transition flex items-center justify-between gap-1.5 cursor-pointer ${
+                                                      court.winner === "teamA"
+                                                        ? "bg-emerald-50/90 hover:bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold shadow-2xs"
+                                                        : court.winner ===
+                                                            "teamB"
+                                                          ? "bg-slate-50/60 hover:bg-slate-100 border-slate-200/70 text-slate-400"
+                                                          : "bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-600"
+                                                    }`}
+                                                    title="Click to toggle Team A as Winner"
+                                                  >
+                                                    <span className="truncate text-[11px]">
+                                                      {court.teamA.map(
+                                                        (pid, i) => (
+                                                          <React.Fragment
+                                                            key={pid}
+                                                          >
+                                                            {i > 0 && " & "}
+                                                            <span
+                                                              className={
+                                                                isPlayerDiscriminated(
+                                                                  pid,
+                                                                )
+                                                                  ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
+                                                                  : ""
+                                                              }
+                                                            >
+                                                              {getPlayerName(
+                                                                pid,
+                                                              )}
+                                                            </span>
+                                                          </React.Fragment>
+                                                        ),
+                                                      )}
+                                                    </span>
+                                                    {court.winner ===
+                                                      "teamA" && (
+                                                      <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                    )}
+                                                  </button>
+
+                                                  <div className="col-span-1 text-center text-[9px] font-black uppercase text-slate-400">
+                                                    vs
+                                                  </div>
+
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      handleSetCourtWinner(
+                                                        pastRound.id,
+                                                        court.id,
+                                                        "teamB",
+                                                      )
+                                                    }
+                                                    className={`col-span-5 px-2.5 py-1.5 rounded-xl border text-left transition flex items-center justify-between gap-1.5 cursor-pointer ${
+                                                      court.winner === "teamB"
+                                                        ? "bg-emerald-50/90 hover:bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold shadow-2xs"
+                                                        : court.winner ===
+                                                            "teamA"
+                                                          ? "bg-slate-50/60 hover:bg-slate-100 border-slate-200/70 text-slate-400"
+                                                          : "bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-600"
+                                                    }`}
+                                                    title="Click to toggle Team B as Winner"
+                                                  >
+                                                    <span className="truncate text-[11px]">
+                                                      {court.teamB.map(
+                                                        (pid, i) => (
+                                                          <React.Fragment
+                                                            key={pid}
+                                                          >
+                                                            {i > 0 && " & "}
+                                                            <span
+                                                              className={
+                                                                isPlayerDiscriminated(
+                                                                  pid,
+                                                                )
+                                                                  ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
+                                                                  : ""
+                                                              }
+                                                            >
+                                                              {getPlayerName(
+                                                                pid,
+                                                              )}
+                                                            </span>
+                                                          </React.Fragment>
+                                                        ),
+                                                      )}
+                                                    </span>
+                                                    {court.winner ===
+                                                      "teamB" && (
+                                                      <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                    )}
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
                                       </div>
-
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleSetCourtWinner(
-                                            pastRound.id,
-                                            court.id,
-                                            "teamB",
-                                          )
-                                        }
-                                        className={`col-span-5 px-2.5 py-1.5 rounded-xl border text-left transition flex items-center justify-between gap-1.5 cursor-pointer ${
-                                          court.winner === "teamB"
-                                            ? "bg-emerald-50/90 hover:bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold shadow-2xs"
-                                            : court.winner === "teamA"
-                                              ? "bg-slate-50/60 hover:bg-slate-100 border-slate-200/70 text-slate-400"
-                                              : "bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-600"
-                                        }`}
-                                        title="Click to toggle Team B as Winner"
-                                      >
-                                        <span className="truncate text-[11px]">
-                                          {court.teamB.map((pid, i) => (
-                                            <React.Fragment key={pid}>
-                                              {i > 0 && " & "}
-                                              <span
-                                                className={
-                                                  isPlayerDiscriminated(pid)
-                                                    ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
-                                                    : ""
-                                                }
-                                              >
-                                                {getPlayerName(pid)}
-                                              </span>
-                                            </React.Fragment>
-                                          ))}
-                                        </span>
-                                        {court.winner === "teamB" && (
-                                          <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                        )}
-                                      </button>
-                                    </div>
-                                  )}
+                                    );
+                                  })}
                                 </div>
-                              );
-                            })}
-                          </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
                         </div>
                       );
                     })()}
@@ -2694,7 +3554,7 @@ export default function PickleballQueueGenerator() {
                                       <div
                                         id={`court-container-${round.id}-${court.id}`}
                                         key={`court-${court.id}`}
-                                        className={`relative border-4 rounded-2xl p-4 text-white shadow-inner overflow-hidden flex flex-col justify-between min-h-[220px] sm:min-h-0 sm:aspect-[1.3] select-none card-shadow transition-all duration-300 ${
+                                        className={`relative border-4 rounded-2xl p-3 sm:p-4 text-white shadow-inner overflow-hidden flex flex-col justify-between min-h-[200px] sm:min-h-0 sm:aspect-[1.3] select-none card-shadow transition-all duration-300 ${
                                           court.winner
                                             ? "bg-slate-700 border-slate-800"
                                             : "bg-court-green border-[#254621]"
@@ -2735,35 +3595,50 @@ export default function PickleballQueueGenerator() {
                                                 </span>
                                               )}
                                           </div>
-                                          {court.winner ? (
-                                            <div className="flex items-center gap-1 bg-black/30 px-1.5 py-0.5 rounded text-[8px] font-black uppercase text-[#e2f13c] tracking-widest">
-                                              <Award className="w-3 h-3 text-ball-yellow" />
-                                              {court.winner === "teamA"
-                                                ? "Team A"
-                                                : "Team B"}{" "}
-                                              won!
-                                            </div>
-                                          ) : matchType === "winners" ? (
-                                            <span className="inline-flex items-center gap-1 bg-[#e2f13c]/20 text-[#e2f13c] border border-[#e2f13c]/40 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
-                                              <Sparkles className="w-2.5 h-2.5 text-[#e2f13c]" />
-                                              Winners Match
-                                            </span>
-                                          ) : matchType === "losers" ? (
-                                            <span className="inline-flex items-center gap-1 bg-white/15 text-white/90 border border-white/25 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
-                                              Losers Match
-                                            </span>
-                                          ) : (
-                                            <span className="text-[9px] font-bold text-white/85">
-                                              Doubles 2v2
-                                            </span>
-                                          )}
+                                          <div className="flex items-center gap-1.5">
+                                            {court.winner ? (
+                                              <div className="flex items-center gap-1 bg-black/30 px-1.5 py-0.5 rounded text-[8px] font-black uppercase text-[#e2f13c] tracking-widest">
+                                                <Award className="w-3 h-3 text-ball-yellow" />
+                                                {court.winner === "teamA"
+                                                  ? "Team A"
+                                                  : "Team B"}{" "}
+                                                won!
+                                              </div>
+                                            ) : matchType === "winners" ? (
+                                              <span className="inline-flex items-center gap-1 bg-[#e2f13c]/20 text-[#e2f13c] border border-[#e2f13c]/40 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
+                                                <Sparkles className="w-2.5 h-2.5 text-[#e2f13c]" />
+                                                Winners Match
+                                              </span>
+                                            ) : matchType === "losers" ? (
+                                              <span className="inline-flex items-center gap-1 bg-white/15 text-white/90 border border-white/25 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
+                                                Losers Match
+                                              </span>
+                                            ) : (
+                                              <span className="text-[9px] font-bold text-white/85">
+                                                Doubles 2v2
+                                              </span>
+                                            )}
+                                            {round.courts.length > 1 && (
+                                              <button
+                                                id={`btn-remove-court-${court.id}`}
+                                                type="button"
+                                                onClick={() =>
+                                                  handleRemoveCourt(court.id)
+                                                }
+                                                className="p-0.5 rounded hover:bg-red-500/80 text-white/60 hover:text-white transition cursor-pointer"
+                                                title={`Remove Court ${court.id} and return players to bench`}
+                                              >
+                                                <X className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
+                                          </div>
                                         </div>
 
-                                        {/* Active Match Grid */}
-                                        <div className="relative z-20 grid grid-cols-2 gap-x-12 gap-y-4 flex-1 items-center">
+                                        {/* Active Match Grid: Horizontal Court on all screens */}
+                                        <div className="relative z-20 grid grid-cols-2 gap-x-6 sm:gap-x-12 gap-y-4 flex-1 items-center">
                                           {/* TEAM A (LEFT HALF) */}
                                           <div
-                                            className={`flex flex-col gap-3 justify-center transition-all duration-300 ${court.winner && court.winner !== "teamA" ? "opacity-35 grayscale-[50%]" : "opacity-100"}`}
+                                            className={`flex flex-col gap-2.5 sm:gap-3 justify-center transition-all duration-300 ${court.winner && court.winner !== "teamA" ? "opacity-35 grayscale-[50%]" : "opacity-100"}`}
                                           >
                                             <button
                                               onClick={() =>
@@ -2897,7 +3772,7 @@ export default function PickleballQueueGenerator() {
 
                                           {/* TEAM B (RIGHT HALF) */}
                                           <div
-                                            className={`flex flex-col gap-3 justify-center transition-all duration-300 ${court.winner && court.winner !== "teamB" ? "opacity-35 grayscale-[50%]" : "opacity-100"}`}
+                                            className={`flex flex-col gap-2.5 sm:gap-3 justify-center transition-all duration-300 ${court.winner && court.winner !== "teamB" ? "opacity-35 grayscale-[50%]" : "opacity-100"}`}
                                           >
                                             <button
                                               onClick={() =>
@@ -3032,6 +3907,68 @@ export default function PickleballQueueGenerator() {
                                       </div>
                                     );
                                   })}
+
+                                  {/* IN-GRID ADD COURT CARD (COMPACT PILL ON MOBILE, FULL CARD ON DESKTOP) */}
+                                  {(round.courts.length === 1 ||
+                                    players.length >=
+                                      (round.courts.length + 1) * 4) &&
+                                    (() => {
+                                      const nextCourtNum =
+                                        round.courts.length + 1;
+                                      const neededTotal = nextCourtNum * 4;
+                                      const canAddNow =
+                                        players.length >= neededTotal &&
+                                        round.sittingOut.length >= 4;
+                                      const playersShort = Math.max(
+                                        0,
+                                        neededTotal - players.length,
+                                      );
+
+                                      return (
+                                        <button
+                                          id="btn-grid-add-court"
+                                          type="button"
+                                          onClick={handleAddCourt}
+                                          aria-disabled={!canAddNow}
+                                          className={`relative border-2 border-dashed rounded-2xl p-3.5 sm:p-5 flex flex-row sm:flex-col items-center justify-start sm:justify-center text-left sm:text-center gap-3.5 sm:gap-0 min-h-0 sm:min-h-[220px] sm:aspect-[1.3] select-none transition-all duration-200 ${
+                                            canAddNow
+                                              ? "bg-[#f0f4f0]/50 hover:bg-[#f0f4f0] border-[#3e6b39]/35 hover:border-[#3e6b39] text-[#3e6b39] cursor-pointer group shadow-2xs"
+                                              : "bg-slate-50/70 border-slate-200 text-slate-400 cursor-not-allowed"
+                                          }`}
+                                        >
+                                          <div
+                                            className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shrink-0 sm:mb-3 transition-transform duration-200 ${
+                                              canAddNow
+                                                ? "bg-[#e2f13c] text-[#3e6b39] border-2 border-[#3e6b39] group-hover:scale-105 shadow-sm"
+                                                : "bg-slate-100 text-slate-400 border border-slate-200"
+                                            }`}
+                                          >
+                                            <Plus
+                                              className="w-5 h-5 sm:w-6 sm:h-6"
+                                              strokeWidth={2.5}
+                                            />
+                                          </div>
+                                          <div className="flex flex-col min-w-0">
+                                            <span
+                                              className={`text-sm font-extrabold tracking-tight ${
+                                                canAddNow
+                                                  ? "text-slate-900"
+                                                  : "text-slate-500"
+                                              }`}
+                                            >
+                                              Add Court {nextCourtNum}
+                                            </span>
+                                            <span className="text-[11px] mt-0.5 sm:mt-1 sm:max-w-[210px] leading-snug sm:leading-relaxed">
+                                              {canAddNow
+                                                ? `Pull 4 players from the bench onto Court ${nextCourtNum}`
+                                                : playersShort > 0
+                                                  ? `Add ${playersShort} more player${playersShort === 1 ? "" : "s"} (${neededTotal}+ total) to open Court ${nextCourtNum}`
+                                                  : `Need 4 bench players to open Court ${nextCourtNum}`}
+                                            </span>
+                                          </div>
+                                        </button>
+                                      );
+                                    })()}
                                 </div>
 
                                 {/* Sitting Out Bench Area */}
@@ -3145,15 +4082,15 @@ export default function PickleballQueueGenerator() {
 
               {/* ACTION: GENERATE NEXT ROUND */}
               {rounds.length > 0 && (
-                <div className="flex flex-col items-center gap-2 pt-2">
+                <div className="flex flex-col items-center gap-2 pt-1 sm:pt-2">
                   <button
                     id="btn-generate-more"
                     onClick={() => generateMoreRounds(1)}
                     aria-disabled={Boolean(unfinishedRound)}
-                    className={`inline-flex items-center gap-2 px-6 py-3.5 border-2 text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-xl cursor-pointer ${
+                    className={`w-full sm:w-auto justify-center inline-flex items-center gap-2 px-6 py-4 sm:py-3.5 border-2 text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-2xl sm:rounded-xl cursor-pointer ${
                       unfinishedRound
                         ? "bg-slate-100 hover:bg-slate-200 text-slate-500 border-slate-300 shadow-none"
-                        : "bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-[#3e6b39]"
+                        : "bg-[#e2f13c] hover:bg-[#d6e534] active:scale-98 text-[#3e6b39] border-[#3e6b39]"
                     }`}
                   >
                     <Plus
@@ -3162,11 +4099,26 @@ export default function PickleballQueueGenerator() {
                     />
                     Generate Next Round (Round {rounds.length + 1})
                   </button>
-                  {unfinishedRound && (
-                    <p className="text-[11px] font-semibold text-slate-500">
-                      Select a winner in Round {unfinishedRound.id} above to
-                      generate Round {rounds.length + 1}.
+                  {unfinishedRound ? (
+                    <p className="text-[11px] font-semibold text-slate-500 text-center">
+                      {currentActiveRound && currentActiveRound.courts.length > 1
+                        ? `Select a winner on at least one court in Round ${unfinishedRound.id} above to generate the next match.`
+                        : `Select a winner in Round ${unfinishedRound.id} above to generate Round ${rounds.length + 1}.`}
                     </p>
+                  ) : (
+                    ongoingCourtsInCurrent.length > 0 && (
+                      <p className="text-[11px] font-semibold text-[#3e6b39] text-center">
+                        Rotating{" "}
+                        {finishedCourtsInCurrent
+                          .map((c) => `Court ${c.id}`)
+                          .join(", ")}{" "}
+                        &bull;{" "}
+                        {ongoingCourtsInCurrent
+                          .map((c) => `Court ${c.id}`)
+                          .join(", ")}{" "}
+                        will continue playing
+                      </p>
+                    )
                   )}
                 </div>
               )}
@@ -3174,6 +4126,118 @@ export default function PickleballQueueGenerator() {
           )}
         </div>
       </div>
+
+      {/* ==========================================
+          MOBILE BOTTOM TAB NAVIGATION BAR (< lg)
+          ========================================== */}
+      <nav
+        id="mobile-bottom-nav"
+        aria-label="Mobile navigation"
+        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] lg:hidden"
+      >
+        <div className="max-w-md mx-auto grid grid-cols-3 gap-1 px-3 py-1.5">
+          <button
+            id="mobile-tab-courts"
+            type="button"
+            onClick={() => setActiveMobileTab("courts")}
+            className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
+              activeMobileTab === "courts"
+                ? "bg-[#3e6b39] text-white shadow-xs"
+                : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            }`}
+          >
+            <div className="flex items-center gap-1.5">
+              <Grid
+                className={`w-4 h-4 ${
+                  activeMobileTab === "courts"
+                    ? "text-[#e2f13c]"
+                    : "text-slate-500"
+                }`}
+              />
+              <span
+                className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
+                  activeMobileTab === "courts"
+                    ? "bg-[#e2f13c] text-[#3e6b39]"
+                    : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                {rounds.length > 0
+                  ? `R${rounds.length}`
+                  : `${currentActiveRound ? currentActiveRound.courts.length : courtCount}C`}
+              </span>
+            </div>
+            <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
+              Courts
+            </span>
+          </button>
+
+          <button
+            id="mobile-tab-players"
+            type="button"
+            onClick={() => setActiveMobileTab("players")}
+            className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
+              activeMobileTab === "players"
+                ? "bg-[#3e6b39] text-white shadow-xs"
+                : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            }`}
+          >
+            <div className="flex items-center gap-1.5">
+              <Users
+                className={`w-4 h-4 ${
+                  activeMobileTab === "players"
+                    ? "text-[#e2f13c]"
+                    : "text-slate-500"
+                }`}
+              />
+              <span
+                className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
+                  activeMobileTab === "players"
+                    ? "bg-[#e2f13c] text-[#3e6b39]"
+                    : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                {players.length}
+              </span>
+            </div>
+            <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
+              Players
+            </span>
+          </button>
+
+          <button
+            id="mobile-tab-stats"
+            type="button"
+            onClick={() => setActiveMobileTab("stats")}
+            className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
+              activeMobileTab === "stats"
+                ? "bg-[#3e6b39] text-white shadow-xs"
+                : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            }`}
+          >
+            <div className="flex items-center gap-1.5">
+              <Award
+                className={`w-4 h-4 ${
+                  activeMobileTab === "stats"
+                    ? "text-[#e2f13c]"
+                    : "text-slate-500"
+                }`}
+              />
+              <span
+                className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
+                  activeMobileTab === "stats"
+                    ? "bg-[#e2f13c] text-[#3e6b39]"
+                    : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                {rounds.length}
+              </span>
+            </div>
+            <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
+              Stats
+            </span>
+          </button>
+        </div>
+      </nav>
 
       {/* ==========================================
           CONFIRM BOARD RESET DIALOG MODAL
