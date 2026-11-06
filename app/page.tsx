@@ -394,12 +394,18 @@ export default function PickleballQueueGenerator() {
         round.courts.forEach((court) => {
           court.teamA.forEach((pid) => {
             if (actualPlayedCounts.has(pid)) {
-              actualPlayedCounts.set(pid, (actualPlayedCounts.get(pid) || 0) + 1);
+              actualPlayedCounts.set(
+                pid,
+                (actualPlayedCounts.get(pid) || 0) + 1,
+              );
             }
           });
           court.teamB.forEach((pid) => {
             if (actualPlayedCounts.has(pid)) {
-              actualPlayedCounts.set(pid, (actualPlayedCounts.get(pid) || 0) + 1);
+              actualPlayedCounts.set(
+                pid,
+                (actualPlayedCounts.get(pid) || 0) + 1,
+              );
             }
           });
         });
@@ -1790,15 +1796,15 @@ export default function PickleballQueueGenerator() {
       }
     }
 
-    showToastNotification(
-      `Added Court ${nextCourtCount}!`,
-      "success",
-    );
+    showToastNotification(`Added Court ${nextCourtCount}!`, "success");
   };
 
   // Remove a court and return its 4 players to the current bench
   const handleRemoveCourt = (targetCourtId?: number) => {
-    if (courtCount <= 1 && (!currentActiveRound || currentActiveRound.courts.length <= 1)) {
+    if (
+      courtCount <= 1 &&
+      (!currentActiveRound || currentActiveRound.courts.length <= 1)
+    ) {
       return;
     }
 
@@ -1853,10 +1859,7 @@ export default function PickleballQueueGenerator() {
       }
     }
 
-    showToastNotification(
-      `Court count set to ${nextCourtCount}.`,
-      "info",
-    );
+    showToastNotification(`Court count set to ${nextCourtCount}.`, "info");
   };
 
   // Refresh any newly generated unfinished courts in the current round when Discrimination Mode settings change
@@ -2008,9 +2011,7 @@ export default function PickleballQueueGenerator() {
     // Keep late-arrival baselines consistent if rounds are deleted or cleared
     if (filtered.length === 0) {
       setPlayers((prev) =>
-        prev.map((p) =>
-          p.baselinePlayed ? { ...p, baselinePlayed: 0 } : p,
-        ),
+        prev.map((p) => (p.baselinePlayed ? { ...p, baselinePlayed: 0 } : p)),
       );
     } else {
       const remainingPlayed = new Map<string, number>();
@@ -2492,7 +2493,7 @@ export default function PickleballQueueGenerator() {
                 <input
                   id="input-player-name"
                   type="text"
-                  placeholder="Enter name or paste list (comma separated)..."
+                  placeholder="Enter name/s"
                   value={playerInput}
                   onChange={(e) => setPlayerInput(e.target.value)}
                   className="w-full pl-4 pr-24 py-3.5 bg-slate-50 border-2 border-slate-200 focus:border-[#3e6b39] focus:bg-white rounded-2xl text-base sm:text-sm font-medium outline-none transition text-slate-950 placeholder:text-slate-400 focus:ring-2 focus:ring-[#3e6b39]/20"
@@ -3113,7 +3114,10 @@ export default function PickleballQueueGenerator() {
                   {/* Court Count & Add/Remove Controls */}
                   <div className="inline-flex items-center gap-1.5 bg-[#f0f4f0]/80 border border-[#3e6b39]/15 px-2.5 py-1.5 rounded-2xl">
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#3e6b39] px-1">
-                      Courts: {currentActiveRound ? currentActiveRound.courts.length : courtCount}
+                      Courts:{" "}
+                      {currentActiveRound
+                        ? currentActiveRound.courts.length
+                        : courtCount}
                     </span>
                     {(courtCount > 1 ||
                       (currentActiveRound &&
@@ -4101,7 +4105,8 @@ export default function PickleballQueueGenerator() {
                   </button>
                   {unfinishedRound ? (
                     <p className="text-[11px] font-semibold text-slate-500 text-center">
-                      {currentActiveRound && currentActiveRound.courts.length > 1
+                      {currentActiveRound &&
+                      currentActiveRound.courts.length > 1
                         ? `Select a winner on at least one court in Round ${unfinishedRound.id} above to generate the next match.`
                         : `Select a winner in Round ${unfinishedRound.id} above to generate Round ${rounds.length + 1}.`}
                     </p>
