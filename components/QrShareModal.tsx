@@ -79,11 +79,11 @@ export function QrShareModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4"
+        className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">
@@ -182,10 +182,10 @@ export function QrShareModal({
                 <img
                   src={qrDataUrl}
                   alt="Share QR Code"
-                  className="w-56 h-56 rounded-xl"
+                  className="w-44 h-44 sm:w-56 sm:h-56 rounded-xl"
                 />
               ) : (
-                <div className="w-56 h-56 flex items-center justify-center text-xs text-slate-400">
+                <div className="w-44 h-44 sm:w-56 sm:h-56 flex items-center justify-center text-xs text-slate-400">
                   Generating QR...
                 </div>
               )}

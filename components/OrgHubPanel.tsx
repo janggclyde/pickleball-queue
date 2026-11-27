@@ -166,11 +166,11 @@ export function OrgHubPanel({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
           <button
             type="button"
             onClick={onOpenQrShare}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#f0f4f0] hover:bg-[#e3ebe3] text-[#3e6b39] border border-[#3e6b39]/20 text-xs font-bold cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#f0f4f0] hover:bg-[#e3ebe3] text-[#3e6b39] border border-[#3e6b39]/20 text-xs font-bold cursor-pointer"
           >
             <QrCode className="w-4 h-4" />
             QR Share
@@ -178,7 +178,7 @@ export function OrgHubPanel({
           <button
             type="button"
             onClick={onStartNewSession}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-xs font-black uppercase tracking-wide cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-xs font-black uppercase tracking-wide cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             New Session
@@ -187,18 +187,18 @@ export function OrgHubPanel({
       </div>
 
       {/* Sub-navigation tabs */}
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
         {[
           { id: "standings", label: "Standings & Ranks", icon: Award },
           { id: "hall_of_fame", label: "Hall of Fame", icon: Trophy },
           {
             id: "roster",
-            label: `Player Cards & Check-In (${standings.length})`,
+            label: `Player Cards (${standings.length})`,
             icon: Users,
           },
           {
             id: "history",
-            label: `Session History (${sessions.length})`,
+            label: `Sessions (${sessions.length})`,
             icon: History,
           },
         ].map((tab) => {
@@ -209,16 +209,16 @@ export function OrgHubPanel({
               key={tab.id}
               type="button"
               onClick={() => setSubTab(tab.id as typeof subTab)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-extrabold transition cursor-pointer ${
+              className={`inline-flex items-center justify-center sm:justify-start gap-2 px-3 sm:px-4 py-2.5 rounded-2xl text-xs font-extrabold transition cursor-pointer truncate ${
                 active
                   ? "bg-[#3e6b39] text-white shadow-sm"
                   : "bg-white text-slate-600 hover:bg-slate-50 border border-slate-200"
               }`}
             >
               <Icon
-                className={`w-4 h-4 ${active ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
+                className={`w-4 h-4 shrink-0 ${active ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
               />
-              {tab.label}
+              <span className="truncate">{tab.label}</span>
             </button>
           );
         })}
@@ -234,11 +234,11 @@ export function OrgHubPanel({
                 Organization Standings
               </h3>
               <p className="text-xs text-slate-500">
-                Valorant RR climbs +25 RR per win (+5 bonus on 3+ win streaks)
-                and -15 RR per loss.
+                Rank Rating (RR) climbs +25 RR per win (+5 bonus on 3+ win
+                streaks) and -15 RR per loss.
               </p>
             </div>
-            <div className="flex items-center gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="text-slate-400 font-semibold mr-1">Sort:</span>
               {(
                 [
@@ -252,7 +252,7 @@ export function OrgHubPanel({
                   key={key}
                   type="button"
                   onClick={() => setSortBy(key)}
-                  className={`px-2.5 py-1 rounded-xl font-bold transition cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
                     sortBy === key
                       ? "bg-[#e2f13c] text-[#3e6b39] border border-[#3e6b39]/40"
                       : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -283,104 +283,189 @@ export function OrgHubPanel({
               </button>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-slate-100">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-[#f0f4f0]/80 text-[#3e6b39] font-extrabold uppercase tracking-wider border-b border-slate-100">
-                  <tr>
-                    <th className="px-4 py-3">#</th>
-                    <th className="px-4 py-3">Player</th>
-                    <th className="px-4 py-3">Valorant Rank</th>
-                    <th className="px-4 py-3 text-center">W - L</th>
-                    <th className="px-4 py-3 text-center">Win Rate</th>
-                    <th className="px-4 py-3 text-center">Played</th>
-                    <th className="px-4 py-3 text-right">Today&apos;s Queue</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {sortedStandings.map((member, idx) => {
-                    const isCheckedIn = checkedInOrgIds.has(member.id);
-                    const peak = getValorantRank(member.peakRr);
-                    return (
-                      <tr
-                        key={member.id}
-                        className="hover:bg-[#f0f4f0]/30 transition"
-                      >
-                        <td className="px-4 py-3 font-black text-slate-500">
-                          {idx + 1}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-xl overflow-hidden bg-slate-800 text-white flex items-center justify-center font-black text-xs shrink-0 border border-slate-200">
-                              {member.avatarUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={member.avatarUrl}
-                                  alt={member.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                member.name.slice(0, 2).toUpperCase()
+            <>
+              {/* Mobile Standings Cards (< md) */}
+              <div className="md:hidden space-y-2.5">
+                {sortedStandings.map((member, idx) => {
+                  const isCheckedIn = checkedInOrgIds.has(member.id);
+                  const peak = getValorantRank(member.peakRr);
+                  return (
+                    <div
+                      key={`mobile-standing-${member.id}`}
+                      className="rounded-2xl border border-slate-200/90 bg-slate-50/50 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="text-xs font-black text-slate-400 w-5 text-center shrink-0">
+                            #{idx + 1}
+                          </span>
+                          <div className="w-10 h-10 rounded-xl overflow-hidden bg-slate-800 text-white flex items-center justify-center font-black text-xs shrink-0 border border-slate-200">
+                            {member.avatarUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={member.avatarUrl}
+                                alt={member.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              member.name.slice(0, 2).toUpperCase()
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm text-slate-900 flex items-center gap-1.5 truncate">
+                              <span className="truncate">{member.name}</span>
+                              {member.winStreak >= 3 && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded-full shrink-0">
+                                  <Flame className="w-3 h-3" />
+                                  {member.winStreak}
+                                </span>
                               )}
                             </div>
-                            <div>
-                              <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                                {member.name}
-                                {member.winStreak >= 3 && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded-full">
-                                    <Flame className="w-3 h-3" />
-                                    {member.winStreak}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[10px] text-slate-400">
-                                Peak: {peak.label}
-                              </div>
+                            <div className="text-[10px] text-slate-400">
+                              Peak: {peak.label} &bull; {member.gamesPlayed} matches
                             </div>
                           </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <ValorantRankBadge rr={member.rr} size="sm" />
-                        </td>
-                        <td className="px-4 py-3 text-center font-mono font-bold text-slate-800">
-                          {member.wins}W - {member.losses}L
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <span className="px-2 py-0.5 rounded-full bg-[#e2f13c]/45 text-[#3e6b39] font-mono font-extrabold">
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onToggleCheckIn(member)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer shrink-0 ${
+                            isCheckedIn
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : "bg-[#3e6b39] hover:bg-[#2e5229] text-white"
+                          }`}
+                        >
+                          {isCheckedIn ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              In
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus className="w-3.5 h-3.5" />
+                              Check In
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                        <ValorantRankBadge rr={member.rr} size="sm" />
+                        <div className="flex items-center gap-2 text-xs font-mono">
+                          <span className="font-bold text-slate-800">
+                            {member.wins}W-{member.losses}L
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#e2f13c]/60 text-[#3e6b39] font-extrabold text-[11px]">
                             {member.winRate}%
                           </span>
-                        </td>
-                        <td className="px-4 py-3 text-center font-mono text-slate-600">
-                          {member.gamesPlayed}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => onToggleCheckIn(member)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${
-                              isCheckedIn
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200"
-                                : "bg-[#3e6b39] hover:bg-[#2e5229] text-white"
-                            }`}
-                          >
-                            {isCheckedIn ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                Checked In
-                              </>
-                            ) : (
-                              <>
-                                <UserPlus className="w-3.5 h-3.5" />
-                                Check In
-                              </>
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Standings Table (md+) */}
+              <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-100">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#f0f4f0]/80 text-[#3e6b39] font-extrabold uppercase tracking-wider border-b border-slate-100">
+                    <tr>
+                      <th className="px-4 py-3">#</th>
+                      <th className="px-4 py-3">Player</th>
+                      <th className="px-4 py-3">Rank</th>
+                      <th className="px-4 py-3 text-center">W - L</th>
+                      <th className="px-4 py-3 text-center">Win Rate</th>
+                      <th className="px-4 py-3 text-center">Played</th>
+                      <th className="px-4 py-3 text-right">Today&apos;s Queue</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sortedStandings.map((member, idx) => {
+                      const isCheckedIn = checkedInOrgIds.has(member.id);
+                      const peak = getValorantRank(member.peakRr);
+                      return (
+                        <tr
+                          key={member.id}
+                          className="hover:bg-[#f0f4f0]/30 transition"
+                        >
+                          <td className="px-4 py-3 font-black text-slate-500">
+                            {idx + 1}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-9 h-9 rounded-xl overflow-hidden bg-slate-800 text-white flex items-center justify-center font-black text-xs shrink-0 border border-slate-200">
+                                {member.avatarUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={member.avatarUrl}
+                                    alt={member.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  member.name.slice(0, 2).toUpperCase()
+                                )}
+                              </div>
+                              <div>
+                                <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                                  {member.name}
+                                  {member.winStreak >= 3 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded-full">
+                                      <Flame className="w-3 h-3" />
+                                      {member.winStreak}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  Peak: {peak.label}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <ValorantRankBadge rr={member.rr} size="sm" />
+                          </td>
+                          <td className="px-4 py-3 text-center font-mono font-bold text-slate-800">
+                            {member.wins}W - {member.losses}L
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className="px-2 py-0.5 rounded-full bg-[#e2f13c]/45 text-[#3e6b39] font-mono font-extrabold">
+                              {member.winRate}%
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-center font-mono text-slate-600">
+                            {member.gamesPlayed}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => onToggleCheckIn(member)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                                isCheckedIn
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200"
+                                  : "bg-[#3e6b39] hover:bg-[#2e5229] text-white"
+                              }`}
+                            >
+                              {isCheckedIn ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  Checked In
+                                </>
+                              ) : (
+                                <>
+                                  <UserPlus className="w-3.5 h-3.5" />
+                                  Check In
+                                </>
+                              )}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -627,15 +712,15 @@ export function OrgHubPanel({
               {sessions.map((s) => (
                 <div
                   key={s.id}
-                  className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50"
+                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 hover:bg-slate-50"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-slate-900">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-slate-900 truncate">
                         {s.title}
                       </span>
                       <span
-                        className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
+                        className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0 ${
                           s.status === "active"
                             ? "bg-emerald-100 text-emerald-800"
                             : "bg-slate-100 text-slate-600"
@@ -644,16 +729,16 @@ export function OrgHubPanel({
                         {s.status}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      {s.playerCount} players &bull; {s.roundCount} rounds &bull;
-                      Updated {new Date(s.updatedAt).toLocaleString()}
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {s.playerCount} players &bull; {s.roundCount} rounds &bull;{" "}
+                      {new Date(s.updatedAt).toLocaleDateString()}
                     </div>
                   </div>
                   <a
                     href={`/share/${s.shareToken}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-[#f0f4f0] hover:bg-[#e2f13c]/40 text-[#3e6b39] text-xs font-bold shrink-0"
+                    className="px-3 py-2 sm:py-1.5 rounded-xl bg-[#f0f4f0] hover:bg-[#e2f13c]/40 text-[#3e6b39] text-xs font-bold shrink-0 text-center"
                   >
                     View Matchups
                   </a>

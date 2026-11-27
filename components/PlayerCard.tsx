@@ -95,7 +95,7 @@ export function PlayerCard({
       <div className="relative z-10 flex flex-col items-center">
         <div
           className={`relative ${
-            compact ? "w-20 h-20" : "w-28 h-28"
+            compact ? "w-18 h-18 sm:w-20 sm:h-20" : "w-22 h-22 sm:w-28 sm:h-28"
           } rounded-2xl overflow-hidden border-2 ${rank.borderColor} bg-slate-900/80 shadow-inner flex items-center justify-center group`}
         >
           {player.avatarUrl ? (

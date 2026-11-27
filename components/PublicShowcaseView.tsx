@@ -274,7 +274,53 @@ export function PublicShowcaseView({ endpoint }: PublicShowcaseProps) {
             <Award className="w-5 h-5 text-[#3e6b39]" />
             Standings
           </h2>
-          <div className="overflow-x-auto rounded-2xl border border-slate-100">
+
+          {/* Mobile Standings Cards (< md) */}
+          <div className="md:hidden space-y-2.5">
+            {standings.map((p, idx) => (
+              <div
+                key={`mobile-${p.id}`}
+                className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3 flex items-center justify-between gap-2.5"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-xs font-black text-slate-400 w-5 text-center shrink-0">
+                    #{idx + 1}
+                  </span>
+                  <div className="w-9 h-9 rounded-xl overflow-hidden bg-slate-800 text-white flex items-center justify-center font-black text-xs shrink-0">
+                    {p.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={p.avatarUrl}
+                        alt={p.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      p.name.slice(0, 2).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-900 truncate">
+                      {p.name}
+                    </div>
+                    <div className="mt-0.5">
+                      <ValorantRankBadge rr={p.rr} size="sm" />
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-xs font-mono font-bold text-slate-800">
+                    {p.wins}W-{p.losses}L
+                  </div>
+                  <div className="text-[11px] font-mono font-extrabold text-[#3e6b39]">
+                    {p.winRate}% WR
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Standings Table (md+) */}
+          <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-100">
             <table className="w-full text-xs text-left">
               <thead className="bg-[#f0f4f0] text-[#3e6b39] font-extrabold uppercase">
                 <tr>

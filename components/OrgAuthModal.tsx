@@ -64,11 +64,11 @@ export function OrgAuthModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-5"
+        className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">
@@ -83,7 +83,7 @@ export function OrgAuthModal({
                   : "Access Organization"}
               </h3>
               <p className="text-xs text-slate-500">
-                Track Standings, Valorant Ranks, Hall of Fame &amp; AI Cards
+                Track Standings, Ranks, Hall of Fame &amp; Player Cards
               </p>
             </div>
           </div>

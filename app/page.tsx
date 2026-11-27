@@ -889,9 +889,7 @@ export default function PickleballQueueGenerator() {
   };
 
   const checkInOrgMembers = (membersToCheckIn: OrgPlayerProfile[]) => {
-    const existingOrgIds = new Set(
-      players.map((p) => p.orgPlayerId || p.id),
-    );
+    const existingOrgIds = new Set(players.map((p) => p.orgPlayerId || p.id));
     const fresh = membersToCheckIn.filter((m) => !existingOrgIds.has(m.id));
     if (fresh.length === 0) return;
 
@@ -1203,17 +1201,19 @@ export default function PickleballQueueGenerator() {
           { length: effectiveCourtCount },
           (_, i) => i + 1,
         );
-        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool({
-          availablePlayers: overridePlayers,
-          courtsToFillIds: courtIds,
-          historyRounds: [],
-          allPlayers: overridePlayers,
-          roundIdForStarted: nextRoundId,
-          lockedPairs,
-          activeDiscriminationMode: overrideDiscriminationMode,
-          activeDiscriminatedIds: overrideDiscriminatedIds,
-          activeAllowMixups: overrideAllowMixups,
-        });
+        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool(
+          {
+            availablePlayers: overridePlayers,
+            courtsToFillIds: courtIds,
+            historyRounds: [],
+            allPlayers: overridePlayers,
+            roundIdForStarted: nextRoundId,
+            lockedPairs,
+            activeDiscriminationMode: overrideDiscriminationMode,
+            activeDiscriminatedIds: overrideDiscriminatedIds,
+            activeAllowMixups: overrideAllowMixups,
+          },
+        );
 
         tempRounds.push({
           id: nextRoundId,
@@ -1251,17 +1251,19 @@ export default function PickleballQueueGenerator() {
           (id) => !ongoingCourtIdSet.has(id),
         );
 
-        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool({
-          availablePlayers,
-          courtsToFillIds,
-          historyRounds: tempRounds,
-          allPlayers: overridePlayers,
-          roundIdForStarted: nextRoundId,
-          lockedPairs,
-          activeDiscriminationMode: overrideDiscriminationMode,
-          activeDiscriminatedIds: overrideDiscriminatedIds,
-          activeAllowMixups: overrideAllowMixups,
-        });
+        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool(
+          {
+            availablePlayers,
+            courtsToFillIds,
+            historyRounds: tempRounds,
+            allPlayers: overridePlayers,
+            roundIdForStarted: nextRoundId,
+            lockedPairs,
+            activeDiscriminationMode: overrideDiscriminationMode,
+            activeDiscriminatedIds: overrideDiscriminatedIds,
+            activeAllowMixups: overrideAllowMixups,
+          },
+        );
 
         const combinedCourts = [...ongoingCourts, ...generatedCourts].sort(
           (a, b) => a.id - b.id,
@@ -1809,7 +1811,7 @@ export default function PickleballQueueGenerator() {
   return (
     <div
       id="pb-queue-app"
-      className="font-sans max-w-7xl mx-auto px-3.5 pt-3 pb-24 sm:px-6 sm:pt-6 lg:px-8 lg:py-8"
+      className="font-sans max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-6 lg:py-8 pb-28 lg:pb-8"
     >
       {/* ==========================================
           HEADER / BRANDING HERO (COMPACT APP BAR ON MOBILE)
@@ -1821,7 +1823,7 @@ export default function PickleballQueueGenerator() {
         <div className="absolute top-0 right-0 w-64 h-64 bg-[#e2f13c]/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
         <div className="absolute bottom-0 left-0 w-48 h-48 bg-black/10 rounded-full blur-2xl pointer-events-none -ml-10 -mb-10" />
 
-        <div className="relative flex flex-row items-center justify-between gap-3 sm:gap-6">
+        <div className="relative flex flex-col xs:flex-row xs:items-center justify-between gap-2.5 sm:gap-6">
           <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
             <div className="w-9 h-9 sm:w-12 sm:h-12 bg-[#e2f13c] rounded-full flex items-center justify-center shadow-inner shrink-0 relative scale-102 hover:rotate-45 transition-transform duration-500">
               <div className="absolute w-1 h-1 bg-black/25 rounded-full left-2 top-2 sm:left-2.5 sm:top-2.5" />
@@ -1850,12 +1852,12 @@ export default function PickleballQueueGenerator() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 justify-end">
             <button
               id="btn-qr-share"
               type="button"
               onClick={() => setShowQrModal(true)}
-              className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer min-h-[36px]"
               title="Share live session or standings via QR code"
             >
               <QrCode className="w-4 h-4 text-[#e2f13c] shrink-0" />
@@ -1867,7 +1869,7 @@ export default function PickleballQueueGenerator() {
                 id="btn-org-logout"
                 type="button"
                 onClick={handleOrgLogout}
-                className="inline-flex items-center gap-1.5 bg-black/25 hover:bg-black/40 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold border border-white/15 text-white shadow-sm cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 bg-black/25 hover:bg-black/40 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold border border-white/15 text-white shadow-sm cursor-pointer min-h-[36px]"
                 title={`Signed in as ${organization.email} — click to sign out`}
               >
                 <Building2 className="w-4 h-4 text-[#e2f13c] shrink-0" />
@@ -1881,18 +1883,18 @@ export default function PickleballQueueGenerator() {
                 id="btn-org-signin"
                 type="button"
                 onClick={() => setShowAuthModal(true)}
-                className="inline-flex items-center gap-1.5 bg-[#e2f13c] hover:bg-[#d6e534] transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold uppercase tracking-wider border border-[#2f552b] text-[#3e6b39] shadow-sm cursor-pointer"
-                title="Sign in or create an Organization for Standings, Ranks, Hall of Fame & AI Player Cards"
+                className="inline-flex items-center justify-center gap-1.5 bg-[#e2f13c] hover:bg-[#d6e534] transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold uppercase tracking-wider border border-[#2f552b] text-[#3e6b39] shadow-sm cursor-pointer min-h-[36px]"
+                title="Sign in or create an Organization for Standings, Ranks, Hall of Fame & Player Cards"
               >
                 <Building2 className="w-4 h-4 shrink-0" />
-                <span className="hidden xs:inline sm:inline">Organization</span>
+                <span className="hidden xs:inline">Organization</span>
               </button>
             )}
 
             <button
               id="btn-toggle-help"
               onClick={() => setShowHelp(!showHelp)}
-              className="inline-flex items-center gap-1.5 sm:gap-2 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer min-h-[36px]"
               title={showHelp ? "Hide Guide" : "How it works"}
             >
               <HelpCircle className="w-4 h-4 text-[#e2f13c] shrink-0" />
@@ -1905,7 +1907,7 @@ export default function PickleballQueueGenerator() {
               <button
                 id="btn-trigger-reset-confirm"
                 onClick={() => setShowConfirmReset(true)}
-                className="inline-flex items-center gap-1.5 sm:gap-2 bg-white/15 hover:bg-red-600 hover:border-red-500 active:scale-98 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white/15 hover:bg-red-600 hover:border-red-500 active:scale-98 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer min-h-[36px]"
                 title={organization ? "Start New Session" : "Reset Board"}
               >
                 <RefreshCw className="w-4 h-4 shrink-0" />
@@ -1920,21 +1922,21 @@ export default function PickleballQueueGenerator() {
 
       {/* ORGANIZATION VIEW SWITCHER */}
       {organization && (
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6 bg-white px-3.5 py-2.5 rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 sm:mb-6 bg-white p-2 sm:px-3.5 sm:py-2.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setAppView("queue")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
                 appView === "queue"
                   ? "bg-[#3e6b39] text-white shadow-xs"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
               <Grid
-                className={`w-3.5 h-3.5 ${appView === "queue" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
+                className={`w-3.5 h-3.5 shrink-0 ${appView === "queue" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
               />
-              Queue Board
+              <span>Queue Board</span>
             </button>
             <button
               type="button"
@@ -1942,23 +1944,26 @@ export default function PickleballQueueGenerator() {
                 setAppView("org");
                 refreshOrgData();
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
                 appView === "org"
                   ? "bg-[#3e6b39] text-white shadow-xs"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
               <Trophy
-                className={`w-3.5 h-3.5 ${appView === "org" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
+                className={`w-3.5 h-3.5 shrink-0 ${appView === "org" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
               />
-              Standings, Ranks &amp; Hall of Fame
-              <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-[#e2f13c] text-[#3e6b39]">
+              <span className="sm:hidden">Standings &amp; HoF</span>
+              <span className="hidden sm:inline">
+                Standings, Ranks &amp; Hall of Fame
+              </span>
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-[#e2f13c] text-[#3e6b39] shrink-0">
                 {orgStandings.length}
               </span>
             </button>
           </div>
           <div className="text-[11px] font-semibold text-slate-500 hidden sm:block">
-            {sessionTitle} &bull; Auto-saved to PostgreSQL
+            {sessionTitle}
           </div>
         </div>
       )}
@@ -2113,1734 +2118,1756 @@ export default function PickleballQueueGenerator() {
           onStartNewSession={() => setShowConfirmReset(true)}
         />
       ) : (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8 items-start">
-        {/* ==========================================
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8 items-start">
+          {/* ==========================================
             LEFT COLUMN: CONTROLS & PLAYERS
             ========================================== */}
-        <div
-          className={`lg:col-span-5 space-y-4 sm:space-y-6 lg:space-y-8 ${
-            activeMobileTab === "courts" ? "hidden lg:block" : "block"
-          }`}
-        >
-          {/* PLAYER ENTRY CONTAINER */}
-          <motion.section
-            layout="position"
-            transition={{ duration: 0.25, ease: "easeInOut" }}
-            id="player-manager-card"
-            className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
-              activeMobileTab === "players" ? "block" : "hidden lg:block"
+          <div
+            className={`lg:col-span-5 space-y-4 sm:space-y-6 lg:space-y-8 ${
+              activeMobileTab === "courts" ? "hidden lg:block" : "block"
             }`}
           >
-            <div className="flex items-start justify-between gap-2 mb-1">
-              <h2 className="text-xl font-bold text-slate-950 flex items-center gap-2">
-                <Users className="w-5.5 h-5.5 text-[#3e6b39]" />
-                Players Setup
-              </h2>
-              {organization && orgStandings.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAppView("org");
-                    refreshOrgData();
-                  }}
-                  className="text-[11px] font-bold text-[#3e6b39] bg-[#f0f4f0] hover:bg-[#e2f13c]/40 px-2.5 py-1 rounded-xl border border-[#3e6b39]/20 transition cursor-pointer shrink-0"
-                >
-                  Check In Members ({orgStandings.length})
-                </button>
-              )}
-            </div>
-            <p className="text-slate-500 text-xs mb-5">
-              4+ players auto-start 2v2 doubles (2–3 players supported for 1v1 /
-              2v1). Added players are listed as active roster chips.
-            </p>
-
-            <form onSubmit={handleAddPlayers} className="mb-6">
-              <div className="relative flex items-center">
-                <input
-                  id="input-player-name"
-                  type="text"
-                  placeholder="Enter name/s"
-                  value={playerInput}
-                  onChange={(e) => setPlayerInput(e.target.value)}
-                  className="w-full pl-4 pr-24 py-3.5 bg-slate-50 border-2 border-slate-200 focus:border-[#3e6b39] focus:bg-white rounded-2xl text-base sm:text-sm font-medium outline-none transition text-slate-950 placeholder:text-slate-400 focus:ring-2 focus:ring-[#3e6b39]/20"
-                />
-                <button
-                  id="btn-add-players"
-                  type="submit"
-                  className="absolute right-2 px-4 py-2 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-sm hover:brightness-95"
-                >
-                  <UserPlus
-                    className="w-4 h-4 text-[#3e6b39]"
-                    strokeWidth={2.5}
-                  />
-                  Add
-                </button>
+            {/* PLAYER ENTRY CONTAINER */}
+            <motion.section
+              layout="position"
+              transition={{ duration: 0.25, ease: "easeInOut" }}
+              id="player-manager-card"
+              className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
+                activeMobileTab === "players" ? "block" : "hidden lg:block"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <h2 className="text-xl font-bold text-slate-950 flex items-center gap-2">
+                  <Users className="w-5.5 h-5.5 text-[#3e6b39]" />
+                  Players Setup
+                </h2>
+                {organization && orgStandings.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppView("org");
+                      refreshOrgData();
+                    }}
+                    className="text-[11px] font-bold text-[#3e6b39] bg-[#f0f4f0] hover:bg-[#e2f13c]/40 px-2.5 py-1 rounded-xl border border-[#3e6b39]/20 transition cursor-pointer shrink-0"
+                  >
+                    Check In Members ({orgStandings.length})
+                  </button>
+                )}
               </div>
-              <p className="text-slate-400 text-[10px] mt-1.5 px-1">
-                Tip: Type <i>&quot;Dave, Alice, Charlie, Bob&quot;</i> to paste
-                multiple players quickly.
+              <p className="text-slate-500 text-xs mb-5">
+                4+ players auto-start 2v2 doubles (2–3 players supported for 1v1
+                / 2v1). Added players are listed as active roster chips.
               </p>
-            </form>
 
-            {/* DISCRIMINATION MODE PANEL */}
-            <div className="relative mt-2 mb-5 pt-4 px-3.5 pb-3.5 rounded-2xl border transition-all duration-200 bg-gradient-to-r from-amber-50/70 via-orange-50/50 to-amber-50/70 border-amber-200/80">
-              <span className="absolute -top-2.5 left-3.5 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs select-none">
-                Experimental
-              </span>
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-extrabold text-slate-900 tracking-tight">
-                      Discrimination Mode
-                    </span>
-                    {discriminationMode && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-900 border border-amber-300/80">
-                        {
-                          discriminatedIds.filter((id) =>
-                            players.some((p) => p.id === id),
-                          ).length
-                        }{" "}
-                        selected
+              <form onSubmit={handleAddPlayers} className="mb-6">
+                <div className="relative flex items-center">
+                  <input
+                    id="input-player-name"
+                    type="text"
+                    placeholder="Enter name/s"
+                    value={playerInput}
+                    onChange={(e) => setPlayerInput(e.target.value)}
+                    className="w-full pl-4 pr-24 py-3.5 bg-slate-50 border-2 border-slate-200 focus:border-[#3e6b39] focus:bg-white rounded-2xl text-base sm:text-sm font-medium outline-none transition text-slate-950 placeholder:text-slate-400 focus:ring-2 focus:ring-[#3e6b39]/20"
+                  />
+                  <button
+                    id="btn-add-players"
+                    type="submit"
+                    className="absolute right-2 px-4 py-2 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-sm hover:brightness-95"
+                  >
+                    <UserPlus
+                      className="w-4 h-4 text-[#3e6b39]"
+                      strokeWidth={2.5}
+                    />
+                    Add
+                  </button>
+                </div>
+                <p className="text-slate-400 text-[10px] mt-1.5 px-1">
+                  Tip: Type <i>&quot;Dave, Alice, Charlie, Bob&quot;</i> to
+                  paste multiple players quickly.
+                </p>
+              </form>
+
+              {/* DISCRIMINATION MODE PANEL */}
+              <div className="relative mt-2 mb-5 pt-4 px-3.5 pb-3.5 rounded-2xl border transition-all duration-200 bg-gradient-to-r from-amber-50/70 via-orange-50/50 to-amber-50/70 border-amber-200/80">
+                <span className="absolute -top-2.5 left-3.5 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs select-none">
+                  Experimental
+                </span>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-extrabold text-slate-900 tracking-tight">
+                        Discrimination Mode
                       </span>
-                    )}
+                      {discriminationMode && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-900 border border-amber-300/80">
+                          {
+                            discriminatedIds.filter((id) =>
+                              players.some((p) => p.id === id),
+                            ).length
+                          }{" "}
+                          selected
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {discriminationMode
+                        ? isSelectingDiscriminated
+                          ? "Tap players below to toggle their name shade"
+                          : "Shaded players are grouped together on court"
+                        : "Group selected players into their own matchups"}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                    {discriminationMode
-                      ? isSelectingDiscriminated
-                        ? "Tap players below to toggle their name shade"
-                        : "Shaded players are grouped together on court"
-                      : "Group selected players into their own matchups"}
-                  </p>
+
+                  <button
+                    id="btn-toggle-discrimination-mode"
+                    type="button"
+                    role="switch"
+                    aria-checked={discriminationMode}
+                    onClick={handleToggleDiscriminationMode}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      discriminationMode
+                        ? "bg-gradient-to-r from-amber-500 to-orange-500"
+                        : "bg-slate-200"
+                    }`}
+                    title="Toggle Discrimination Mode"
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                        discriminationMode ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
                 </div>
 
-                <button
-                  id="btn-toggle-discrimination-mode"
-                  type="button"
-                  role="switch"
-                  aria-checked={discriminationMode}
-                  onClick={handleToggleDiscriminationMode}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    discriminationMode
-                      ? "bg-gradient-to-r from-amber-500 to-orange-500"
-                      : "bg-slate-200"
-                  }`}
-                  title="Toggle Discrimination Mode"
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      discriminationMode ? "translate-x-5" : "translate-x-0"
-                    }`}
-                  />
-                </button>
+                <AnimatePresence initial={false}>
+                  {discriminationMode && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.25, ease: "easeInOut" }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-3 pt-2.5 border-t border-amber-200/60 space-y-2.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-bold text-slate-800 block">
+                              Allow Mix-ups for Fair Play Counts
+                            </span>
+                            <span className="text-[10px] text-slate-500 block">
+                              {allowDiscriminationMixups
+                                ? "Mixes in players when needed to keep games played equal"
+                                : "Strict separation — keeps groups apart even with uneven counts"}
+                            </span>
+                          </div>
+                          <button
+                            id="btn-toggle-discrimination-mixups"
+                            type="button"
+                            role="switch"
+                            aria-checked={allowDiscriminationMixups}
+                            onClick={handleToggleDiscriminationMixups}
+                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                              allowDiscriminationMixups
+                                ? "bg-amber-500"
+                                : "bg-slate-200"
+                            }`}
+                            title="Toggle Allow Mix-ups in Discrimination Mode"
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                allowDiscriminationMixups
+                                  ? "translate-x-4"
+                                  : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        {players.length > 0 && (
+                          <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                            <button
+                              id="btn-toggle-select-discriminated"
+                              type="button"
+                              onClick={() => {
+                                setIsSelectingDiscriminated((prev) => {
+                                  const next = !prev;
+                                  if (next) setSelectedForLock([]);
+                                  return next;
+                                });
+                              }}
+                              className={`text-[11px] font-bold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer ${
+                                isSelectingDiscriminated
+                                  ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm"
+                                  : "bg-white hover:bg-amber-50 text-amber-900 border border-amber-300"
+                              }`}
+                            >
+                              {isSelectingDiscriminated
+                                ? "Done Selecting Players"
+                                : "Select Players"}
+                            </button>
+
+                            {discriminatedIds.length > 0 && (
+                              <button
+                                id="btn-clear-discriminated"
+                                type="button"
+                                onClick={handleClearDiscriminated}
+                                className="text-[11px] font-semibold text-amber-800/80 hover:text-amber-950 px-2 py-1 rounded-lg hover:bg-amber-100/60 transition cursor-pointer"
+                              >
+                                Clear Selection
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
+              {/* PLAYER CHIPS PANEL */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <span className="text-xs font-bold text-slate-700 tracking-wider uppercase">
+                    Roster ({players.length} Players)
+                  </span>
+
+                  {discriminationMode && isSelectingDiscriminated ? (
+                    <span className="text-xs text-amber-700 font-bold">
+                      Tap chips to shade
+                    </span>
+                  ) : (
+                    selectedForLock.length > 0 && (
+                      <span className="text-xs text-emerald-600 font-medium">
+                        {selectedForLock.length}/2 selected for lock
+                      </span>
+                    )
+                  )}
+                </div>
+
+                {players.length === 0 ? (
+                  <div className="text-center py-8 bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
+                    <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                    <p className="text-slate-500 text-xs font-medium">
+                      Roster is empty. Add names above.
+                    </p>
+                  </div>
+                ) : (
+                  <motion.div
+                    layout
+                    transition={{ duration: 0.25, ease: "easeInOut" }}
+                    id="player-chips-list"
+                    className="flex flex-wrap gap-2 max-h-64 overflow-y-auto scroll-smooth p-1 bg-slate-50/50 rounded-2xl border border-slate-100"
+                  >
+                    <AnimatePresence initial={false}>
+                      {players.map((player) => {
+                        const isSelected = selectedForLock.includes(player.id);
+                        const isLocked = isPlayerLocked(player.id);
+                        const partner = getLockedPartner(player.id);
+                        const isDiscriminated = isPlayerDiscriminated(
+                          player.id,
+                        );
+                        const stats = playerStats.get(player.id) || {
+                          played: 0,
+                          satOut: 0,
+                          wins: 0,
+                          losses: 0,
+                        };
+
+                        return (
+                          <motion.div
+                            id={`player-chip-${player.id}`}
+                            key={player.id}
+                            layout
+                            initial={{ scale: 0.92, opacity: 0, y: 6 }}
+                            animate={{ scale: 1, opacity: 1, y: 0 }}
+                            exit={{ scale: 0.92, opacity: 0, y: -6 }}
+                            transition={{ duration: 0.2, ease: "easeOut" }}
+                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition border cursor-pointer select-none ${
+                              isSelected
+                                ? "bg-[#e2f13c]/35 border-[#e2f13c] text-[#3e6b39] shadow-sm"
+                                : isDiscriminated
+                                  ? "bg-gradient-to-r from-amber-100/95 via-orange-50/95 to-amber-100/85 border-amber-300 text-amber-950 shadow-sm hover:from-amber-200/80 hover:to-orange-100/80"
+                                  : isLocked
+                                    ? "bg-[#3e6b39]/10 border-[#3e6b39]/20 text-[#3e6b39]"
+                                    : "bg-white hover:bg-[#f0f4f0] border-slate-200 text-slate-800"
+                            }`}
+                            onClick={() => {
+                              if (
+                                discriminationMode &&
+                                isSelectingDiscriminated
+                              ) {
+                                handleToggleDiscriminatedPlayer(player.id);
+                              } else {
+                                handleToggleLockSelection(player.id);
+                              }
+                            }}
+                          >
+                            {/* Toggle selection indicator */}
+                            {discriminationMode && isSelectingDiscriminated ? (
+                              <div
+                                className={`w-3.5 h-3.5 rounded-md border flex items-center justify-center shrink-0 transition ${
+                                  isDiscriminated
+                                    ? "bg-gradient-to-br from-amber-500 to-orange-500 border-amber-600 text-white"
+                                    : "border-amber-300 bg-white"
+                                }`}
+                              >
+                                {isDiscriminated && (
+                                  <Check
+                                    className="w-2.5 h-2.5 text-white"
+                                    strokeWidth={4}
+                                  />
+                                )}
+                              </div>
+                            ) : (
+                              <div
+                                className={`w-3.5 h-3.5 rounded-md border flex items-center justify-center shrink-0 transition ${
+                                  isSelected
+                                    ? "bg-[#e2f13c] border-[#8a9600] text-[#3e6b39]"
+                                    : isLocked
+                                      ? "bg-[#3e6b39] border-[#3e6b39] text-white"
+                                      : isDiscriminated
+                                        ? "border-amber-400 bg-amber-200/60"
+                                        : "border-slate-300 bg-slate-50"
+                                }`}
+                              >
+                                {isSelected && (
+                                  <Check
+                                    className="w-2.5 h-2.5 text-[#3e6b39]"
+                                    strokeWidth={4}
+                                  />
+                                )}
+                                {isLocked && <Lock className="w-2 h-2" />}
+                              </div>
+                            )}
+
+                            <div className="flex flex-col text-left">
+                              <span
+                                className={`leading-tight ${
+                                  isDiscriminated
+                                    ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
+                                    : "font-semibold text-slate-900"
+                                }`}
+                              >
+                                {player.name}
+                              </span>
+                              {isLocked && partner && (
+                                <span className="text-[9px] text-[#3e6b39] font-bold">
+                                  Partner: {partner.name}
+                                </span>
+                              )}
+                            </div>
+
+                            <div
+                              className="ml-1 bg-[#e2f13c] text-[#3e6b39] font-bold text-[9px] px-1.5 py-0.5 rounded-full shrink-0 font-mono leading-none border border-[#e2f13c]"
+                              title={`Played: ${stats.played} matches | Sat Out: ${stats.satOut} | Wins: ${stats.wins} | Losses: ${stats.losses}`}
+                            >
+                              {stats.wins}W-
+                              {stats.losses}L
+                            </div>
+
+                            <button
+                              id={`btn-remove-player-${player.id}`}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemovePlayer(player.id);
+                              }}
+                              className="p-0.5 rounded-full hover:bg-black/5 transition text-slate-400 hover:text-slate-600 shrink-0"
+                              title="Remove player"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </motion.div>
+                        );
+                      })}
+                    </AnimatePresence>
+                  </motion.div>
+                )}
+              </div>
+
+              {/* PARTNERSHIP ACTIONS */}
               <AnimatePresence initial={false}>
-                {discriminationMode && (
+                {selectedForLock.length === 2 && (
                   <motion.div
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: "auto", opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.25, ease: "easeInOut" }}
+                    transition={{ duration: 0.22, ease: "easeInOut" }}
                     className="overflow-hidden"
                   >
-                    <div className="mt-3 pt-2.5 border-t border-amber-200/60 space-y-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <span className="text-[11px] font-bold text-slate-800 block">
-                            Allow Mix-ups for Fair Play Counts
-                          </span>
-                          <span className="text-[10px] text-slate-500 block">
-                            {allowDiscriminationMixups
-                              ? "Mixes in players when needed to keep games played equal"
-                              : "Strict separation — keeps groups apart even with uneven counts"}
-                          </span>
-                        </div>
-                        <button
-                          id="btn-toggle-discrimination-mixups"
-                          type="button"
-                          role="switch"
-                          aria-checked={allowDiscriminationMixups}
-                          onClick={handleToggleDiscriminationMixups}
-                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                            allowDiscriminationMixups
-                              ? "bg-amber-500"
-                              : "bg-slate-200"
-                          }`}
-                          title="Toggle Allow Mix-ups in Discrimination Mode"
-                        >
-                          <span
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                              allowDiscriminationMixups
-                                ? "translate-x-4"
-                                : "translate-x-0"
-                            }`}
-                          />
-                        </button>
+                    <div className="mt-4 p-3 bg-[#e2f13c]/20 border border-[#e2f13c] rounded-2xl flex items-center justify-between gap-3">
+                      <div className="text-xs text-[#3e6b39] font-bold">
+                        <span className="font-extrabold">
+                          Pair up partners:
+                        </span>{" "}
+                        Lock {getPlayerName(selectedForLock[0])} &{" "}
+                        {getPlayerName(selectedForLock[1])} together?
                       </div>
-
-                      {players.length > 0 && (
-                        <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
-                          <button
-                            id="btn-toggle-select-discriminated"
-                            type="button"
-                            onClick={() => {
-                              setIsSelectingDiscriminated((prev) => {
-                                const next = !prev;
-                                if (next) setSelectedForLock([]);
-                                return next;
-                              });
-                            }}
-                            className={`text-[11px] font-bold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer ${
-                              isSelectingDiscriminated
-                                ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm"
-                                : "bg-white hover:bg-amber-50 text-amber-900 border border-amber-300"
-                            }`}
-                          >
-                            {isSelectingDiscriminated
-                              ? "Done Selecting Players"
-                              : "Select Players"}
-                          </button>
-
-                          {discriminatedIds.length > 0 && (
-                            <button
-                              id="btn-clear-discriminated"
-                              type="button"
-                              onClick={handleClearDiscriminated}
-                              className="text-[11px] font-semibold text-amber-800/80 hover:text-amber-950 px-2 py-1 rounded-lg hover:bg-amber-100/60 transition cursor-pointer"
-                            >
-                              Clear Selection
-                            </button>
-                          )}
-                        </div>
-                      )}
+                      <button
+                        id="btn-lock-pair"
+                        type="button"
+                        onClick={handleCreateLock}
+                        className="bg-[#3e6b39] hover:bg-[#2e5229] active:scale-97 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        Lock Together
+                      </button>
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
+            </motion.section>
 
-            {/* PLAYER CHIPS PANEL */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                <span className="text-xs font-bold text-slate-700 tracking-wider uppercase">
-                  Roster ({players.length} Players)
-                </span>
-
-                {discriminationMode && isSelectingDiscriminated ? (
-                  <span className="text-xs text-amber-700 font-bold">
-                    Tap chips to shade
-                  </span>
-                ) : (
-                  selectedForLock.length > 0 && (
-                    <span className="text-xs text-emerald-600 font-medium">
-                      {selectedForLock.length}/2 selected for lock
-                    </span>
-                  )
-                )}
-              </div>
-
-              {players.length === 0 ? (
-                <div className="text-center py-8 bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
-                  <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                  <p className="text-slate-500 text-xs font-medium">
-                    Roster is empty. Add names above.
-                  </p>
-                </div>
-              ) : (
-                <motion.div
-                  layout
+            {/* ACTIVE LOCKS LIST */}
+            <AnimatePresence initial={false}>
+              {lockedPairs.length > 0 && (
+                <motion.section
+                  layout="position"
+                  initial={{ height: 0, opacity: 0, y: -8 }}
+                  animate={{ height: "auto", opacity: 1, y: 0 }}
+                  exit={{ height: 0, opacity: 0, y: -8 }}
                   transition={{ duration: 0.25, ease: "easeInOut" }}
-                  id="player-chips-list"
-                  className="flex flex-wrap gap-2 max-h-64 overflow-y-auto scroll-smooth p-1 bg-slate-50/50 rounded-2xl border border-slate-100"
+                  id="locked-pairs-card"
+                  className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
+                    activeMobileTab === "players" ? "block" : "hidden lg:block"
+                  }`}
                 >
-                  <AnimatePresence initial={false}>
-                    {players.map((player) => {
-                      const isSelected = selectedForLock.includes(player.id);
-                      const isLocked = isPlayerLocked(player.id);
-                      const partner = getLockedPartner(player.id);
-                      const isDiscriminated = isPlayerDiscriminated(player.id);
-                      const stats = playerStats.get(player.id) || {
-                        played: 0,
-                        satOut: 0,
-                        wins: 0,
-                        losses: 0,
+                  <h2 className="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-[#3e6b39]" />
+                    Locked Partnerships ({lockedPairs.length})
+                  </h2>
+                  <div className="space-y-2">
+                    <AnimatePresence initial={false}>
+                      {lockedPairs.map((pair, index) => (
+                        <motion.div
+                          layout
+                          initial={{ opacity: 0, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.2, ease: "easeOut" }}
+                          id={`lock-pair-row-${index}`}
+                          key={`lock-${pair[0]}-${pair[1]}`}
+                          className="flex items-center justify-between p-3 bg-[#f0f4f0]/40 border border-[#3e6b39]/10 rounded-2xl text-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <div className="bg-[#3e6b39]/10 text-[#3e6b39] p-1.5 rounded-lg">
+                              <Lock className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="font-bold text-slate-800">
+                              {getPlayerName(pair[0])}{" "}
+                              <span className="text-[#3e6b39] font-medium mx-1">
+                                &amp;
+                              </span>{" "}
+                              {getPlayerName(pair[1])}
+                            </div>
+                          </div>
+                          <button
+                            id={`btn-unlock-${pair[0]}-${pair[1]}`}
+                            onClick={() => handleUnlockPair(pair)}
+                            className="text-red-500 hover:text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded-xl transition font-bold flex items-center gap-1 cursor-pointer"
+                            title="Break Lock"
+                          >
+                            <Unlock className="w-3.5 h-3.5" />
+                            Unlock
+                          </button>
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                </motion.section>
+              )}
+            </AnimatePresence>
+
+            {/* STATS OVERVIEW */}
+            <AnimatePresence initial={false}>
+              {players.length > 0 ? (
+                <motion.section
+                  layout="position"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.25, ease: "easeInOut" }}
+                  id="roster-stats-card"
+                  className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
+                    activeMobileTab === "stats" ? "block" : "hidden lg:block"
+                  }`}
+                >
+                  <h2 className="text-base font-bold text-slate-900 mb-1 flex items-center gap-2">
+                    <Award className="w-4.5 h-4.5 text-[#3e6b39]" />
+                    Play Count Leaderboard
+                  </h2>
+                  <p className="text-slate-500 text-[11px] mb-4">
+                    Dynamic play-counts updated in real-time. Matches generated
+                    attempt to balance this history.
+                  </p>
+
+                  <div className="overflow-x-auto rounded-2xl border border-slate-100 max-h-[62vh] lg:max-h-64 overflow-y-auto scroll-smooth">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-[#f0f4f0]/60 border-b border-slate-100 text-[#3e6b39] font-bold uppercase tracking-wider">
+                        <tr>
+                          <th className="px-4 py-3">Player Name</th>
+                          <th className="px-4 py-3 text-center">Played</th>
+                          <th className="px-4 py-3 text-center">
+                            Wins - Losses
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {players
+                          .map((p) => ({
+                            id: p.id,
+                            name: p.name,
+                            stats: playerStats.get(p.id) || {
+                              played: 0,
+                              satOut: 0,
+                              wins: 0,
+                              losses: 0,
+                            },
+                          }))
+                          .sort((a, b) => {
+                            // Sort by least played first (lowest played)
+                            if (a.stats.played !== b.stats.played)
+                              return a.stats.played - b.stats.played;
+                            // Put highest wins next
+                            if (b.stats.wins !== a.stats.wins)
+                              return b.stats.wins - a.stats.wins;
+                            return b.stats.satOut - a.stats.satOut; // Then sat out descending
+                          })
+                          .map((item) => {
+                            return (
+                              <motion.tr
+                                layout="position"
+                                transition={{ duration: 0.2, ease: "easeOut" }}
+                                key={item.id}
+                                className="hover:bg-[#f0f4f0]/35 transition"
+                              >
+                                <td className="px-4 py-2.5 font-semibold text-slate-900">
+                                  {item.name}
+                                </td>
+                                <td className="px-4 py-2.5 text-center font-mono font-bold text-slate-800">
+                                  <span className="bg-[#e2f13c]/40 text-[#3e6b39] font-bold px-2 py-0.5 rounded-full font-mono text-[10px]">
+                                    {item.stats.played}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2.5 text-center font-mono font-bold text-[#3e6b39]">
+                                  {item.stats.wins}W - {item.stats.losses}L
+                                </td>
+                              </motion.tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                </motion.section>
+              ) : (
+                activeMobileTab === "stats" && (
+                  <div
+                    id="stats-empty-state-mobile"
+                    className="lg:hidden bg-white rounded-3xl p-6 card-shadow border border-gray-200 text-center flex flex-col items-center justify-center py-12"
+                  >
+                    <div className="w-16 h-16 bg-[#f0f4f0] rounded-full flex items-center justify-center text-[#3e6b39] mb-4 border-2 border-[#e2f13c]">
+                      <Award className="w-8 h-8 text-[#3e6b39]" />
+                    </div>
+                    <h3 className="font-sans text-lg font-bold text-slate-900 mb-1.5">
+                      No Player Stats Yet
+                    </h3>
+                    <p className="text-slate-500 text-xs max-w-xs leading-relaxed mb-5">
+                      Add players to the roster and generate rounds to track
+                      games played, wins, losses, and bench rotations.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveMobileTab("players")}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] text-xs font-extrabold uppercase tracking-wider rounded-xl border border-[#3e6b39]/30 shadow-xs transition cursor-pointer"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      Add Players
+                    </button>
+                  </div>
+                )
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* ==========================================
+            RIGHT COLUMN: COURTS & ROUND MATCHUPS
+            ========================================== */}
+          <div
+            className={`lg:col-span-7 space-y-4 sm:space-y-6 lg:space-y-8 ${
+              activeMobileTab === "courts" ? "block" : "hidden lg:block"
+            }`}
+          >
+            {players.length < 2 && rounds.length === 0 ? (
+              /* PLACEHOLDER WHEN NOT ENOUGH PLAYERS */
+              <div
+                id="courts-empty-state"
+                className="bg-white rounded-3xl p-5 sm:p-8 card-shadow border border-gray-200 text-center flex flex-col items-center justify-center py-10 sm:py-16"
+              >
+                <div className="w-16 h-16 sm:w-20 sm:h-20 bg-[#f0f4f0] rounded-full flex items-center justify-center text-[#3e6b39] mb-5 sm:mb-6 border-4 border-[#e2f13c]">
+                  <svg
+                    className="w-8 h-8 sm:w-10 sm:h-10 text-[#3e6b39]"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.5}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"
+                    />
+                  </svg>
+                </div>
+                <h3 className="font-sans text-xl font-bold text-slate-900 mb-2">
+                  Build Your Court Lineup
+                </h3>
+                <p className="text-slate-500 text-sm max-w-md leading-relaxed mb-5">
+                  Add <b>4+ players</b> to auto-start 2v2 doubles, or{" "}
+                  <b>2–3 players</b> for 1v1 / 2v1 games.{" "}
+                  <span className="hidden lg:inline">
+                    Add your playing squad in the left column to configure the
+                    game.
+                  </span>
+                  <span className="lg:hidden">
+                    You currently have <b>{players.length}</b> player
+                    {players.length === 1 ? "" : "s"}.
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveMobileTab("players")}
+                  className="lg:hidden mb-5 inline-flex items-center gap-2 px-5 py-3 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider rounded-xl shadow-sm transition cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" strokeWidth={2.5} />
+                  Go to Players Setup ({players.length}/4)
+                </button>
+                <div className="flex flex-wrap justify-center gap-3 sm:gap-4 text-xs font-bold text-[#3e6b39] bg-[#f0f4f0]/60 border border-[#3e6b39]/10 rounded-2xl px-4 py-3">
+                  <span className="flex items-center gap-1">
+                    <CheckCircle className="w-4 h-4 text-[#3e6b39]" />{" "}
+                    Auto-Rotations
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <CheckCircle className="w-4 h-4 text-[#3e6b39]" /> Fair
+                    Sit-out
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <CheckCircle className="w-4 h-4 text-[#3e6b39]" /> Lock
+                    Partners
+                  </span>
+                </div>
+              </div>
+            ) : (
+              /* LIST OF ROUNDS AND COURTS */
+              <div className="space-y-4 sm:space-y-6 lg:space-y-8">
+                <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 bg-white px-4 sm:px-6 py-3.5 sm:py-4 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-200 card-shadow">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                      <Grid className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#3e6b39]" />
+                      Rotations Dashboard
+                    </h2>
+                    <p className="text-[11px] sm:text-xs text-slate-500 hidden xs:block">
+                      Showing generated lineup rounds. Track benched rosters
+                      fairly.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {/* Active Swap Info Banner */}
+                    {selectedSwapSlot && (
+                      <div className="animate-pulse bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl flex items-center gap-2 shrink-0">
+                        <ArrowRightLeft className="w-3.5 h-3.5 text-amber-600" />
+                        <span className="text-[10px] font-bold text-amber-800 uppercase">
+                          Swap Pending
+                        </span>
+                        <button
+                          onClick={() => setSelectedSwapSlot(null)}
+                          className="hover:bg-amber-100 p-0.5 rounded text-amber-700 font-bold text-[10px] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Court Count & Add/Remove Controls */}
+                    <div className="inline-flex items-center gap-1.5 bg-[#f0f4f0]/80 border border-[#3e6b39]/15 px-2.5 py-1.5 rounded-2xl">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#3e6b39] px-1">
+                        Courts:{" "}
+                        {currentActiveRound
+                          ? currentActiveRound.courts.length
+                          : courtCount}
+                      </span>
+                      {(courtCount > 1 ||
+                        (currentActiveRound &&
+                          currentActiveRound.courts.length > 1)) && (
+                        <button
+                          id="btn-header-remove-court"
+                          type="button"
+                          onClick={() => handleRemoveCourt()}
+                          className="p-1 rounded-lg bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 border border-slate-200 hover:border-red-200 transition cursor-pointer"
+                          title="Remove a court and return its players to the bench"
+                        >
+                          <Minus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                        </button>
+                      )}
+                      <button
+                        id="btn-header-add-court"
+                        type="button"
+                        onClick={handleAddCourt}
+                        aria-disabled={players.length < (courtCount + 1) * 4}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                          players.length >= (courtCount + 1) * 4
+                            ? "bg-[#3e6b39] hover:bg-[#2e5229] text-white shadow-2xs"
+                            : "bg-white/70 text-slate-400 border border-slate-200/80"
+                        }`}
+                        title={
+                          players.length >= (courtCount + 1) * 4
+                            ? `Add Court ${courtCount + 1}`
+                            : `Need ${(courtCount + 1) * 4} players for ${courtCount + 1} courts (${(courtCount + 1) * 4 - players.length} more needed)`
+                        }
+                      >
+                        <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                        Add Court
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {rounds.length === 0 ? (
+                  <div
+                    id="rounds-no-matchups"
+                    className="bg-[#f0f4f0]/40 rounded-3xl p-8 text-center border-2 border-dashed border-[#3e6b39]/20"
+                  >
+                    <Shuffle className="w-10 h-10 text-[#3e6b39]/40 mx-auto mb-3" />
+                    <p className="text-slate-600 font-bold mb-2 text-sm">
+                      No rotation matchups generated yet
+                    </p>
+                    <p className="text-slate-400 text-xs mb-4">
+                      Click below to generate the initial fair court round.
+                    </p>
+                    <button
+                      id="btn-generate-initial"
+                      onClick={() => generateMoreRounds(1)}
+                      className="inline-flex items-center gap-2 px-6 py-3 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-xl cursor-pointer"
+                    >
+                      <Shuffle
+                        className="w-4 h-4 text-[#3e6b39]"
+                        strokeWidth={2.5}
+                      />
+                      {players.length === 2
+                        ? "Generate Initial 1 Round (1v1)"
+                        : players.length === 3
+                          ? "Generate Initial 1 Round (2v1)"
+                          : "Generate Initial 1 Round"}
+                    </button>
+                  </div>
+                ) : (
+                  <div id="rounds-list-container" className="space-y-6">
+                    {/* PAST MATCHES (COLLAPSIBLE DRAWER / PILL) */}
+                    {rounds.length > 1 &&
+                      (() => {
+                        const pastRounds = rounds.slice(0, -1);
+                        const hasMultipleCourtsInHistory =
+                          courtCount > 1 ||
+                          rounds.some((r) => r.courts.length > 1);
+
+                        return (
+                          <div
+                            id="past-matches-section"
+                            className="bg-court-green border border-[#2e5229] rounded-2xl sm:rounded-3xl p-3 sm:p-4 shadow-sm card-shadow transition-all"
+                          >
+                            <button
+                              id="btn-toggle-past-matches"
+                              type="button"
+                              onClick={() =>
+                                setIsPastMatchesOpen((prev) => !prev)
+                              }
+                              className="w-full flex items-center justify-between gap-2 px-1 py-0.5 text-left cursor-pointer select-none"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-extrabold uppercase tracking-wider text-white/95">
+                                  Past Matches ({pastRounds.length})
+                                </span>
+                                <span className="text-[10px] font-bold bg-black/20 text-[#e2f13c] px-2 py-0.5 rounded-full border border-white/10 truncate">
+                                  {isPastMatchesOpen
+                                    ? "Hide history"
+                                    : `Round 1${pastRounds.length > 1 ? `–${pastRounds[pastRounds.length - 1].id}` : ""}`}
+                                </span>
+                              </div>
+                              <ChevronRight
+                                className={`w-4 h-4 text-white/85 shrink-0 transition-transform duration-200 ${
+                                  isPastMatchesOpen ? "rotate-90" : ""
+                                }`}
+                              />
+                            </button>
+
+                            <AnimatePresence initial={false}>
+                              {isPastMatchesOpen && (
+                                <motion.div
+                                  initial={{ height: 0, opacity: 0 }}
+                                  animate={{ height: "auto", opacity: 1 }}
+                                  exit={{ height: 0, opacity: 0 }}
+                                  transition={{
+                                    duration: 0.22,
+                                    ease: "easeInOut",
+                                  }}
+                                  className="overflow-hidden"
+                                >
+                                  <div
+                                    id="past-matches-scroll"
+                                    ref={pastMatchesScrollRef}
+                                    className="mt-3 max-h-[210px] overflow-y-auto pr-1 space-y-2 scroll-smooth"
+                                  >
+                                    {pastRounds.map((pastRound) => {
+                                      const pastRoundIndex = rounds.findIndex(
+                                        (r) => r.id === pastRound.id,
+                                      );
+
+                                      return (
+                                        <div
+                                          id={`past-round-card-${pastRound.id}`}
+                                          key={`past-round-${pastRound.id}`}
+                                          className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-2xs flex flex-col gap-2"
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                              <span className="text-xs font-bold text-slate-800">
+                                                Round {pastRound.id}
+                                              </span>
+                                              {pastRound.courts.length === 1 &&
+                                                !hasMultipleCourtsInHistory &&
+                                                (() => {
+                                                  const singleMatchType =
+                                                    getCourtMatchType(
+                                                      pastRoundIndex,
+                                                      pastRound.courts[0],
+                                                    );
+                                                  return singleMatchType !==
+                                                    "standard" ? (
+                                                    <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                                                      {singleMatchType ===
+                                                      "winners"
+                                                        ? "Winners"
+                                                        : "Losers"}
+                                                    </span>
+                                                  ) : null;
+                                                })()}
+                                            </div>
+
+                                            <button
+                                              id={`btn-delete-round-${pastRound.id}`}
+                                              onClick={() =>
+                                                handleDeleteRound(pastRound.id)
+                                              }
+                                              className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-500 rounded-lg transition cursor-pointer shrink-0"
+                                              title="Delete Round"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+
+                                          <div className="space-y-2">
+                                            {pastRound.courts.map((court) => {
+                                              const matchType =
+                                                getCourtMatchType(
+                                                  pastRoundIndex,
+                                                  court,
+                                                );
+                                              const showCourtBadge =
+                                                hasMultipleCourtsInHistory ||
+                                                pastRound.courts.length > 1 ||
+                                                court.id > 1;
+
+                                              return (
+                                                <div
+                                                  key={`past-court-${pastRound.id}-${court.id}`}
+                                                  className="space-y-1"
+                                                >
+                                                  {showCourtBadge && (
+                                                    <div className="flex items-center gap-1.5">
+                                                      <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#3e6b39] bg-[#f0f4f0] px-1.5 py-0.5 rounded">
+                                                        Court {court.id}
+                                                      </span>
+                                                      {matchType !==
+                                                        "standard" && (
+                                                        <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                                          {matchType ===
+                                                          "winners"
+                                                            ? "Winners"
+                                                            : "Losers"}
+                                                        </span>
+                                                      )}
+                                                    </div>
+                                                  )}
+
+                                                  <div className="grid grid-cols-11 items-center gap-1.5 text-xs">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        handleSetCourtWinner(
+                                                          pastRound.id,
+                                                          court.id,
+                                                          "teamA",
+                                                        )
+                                                      }
+                                                      className={`col-span-5 px-2.5 py-1.5 rounded-xl border text-left transition flex items-center justify-between gap-1.5 cursor-pointer ${
+                                                        court.winner === "teamA"
+                                                          ? "bg-emerald-50/90 hover:bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold shadow-2xs"
+                                                          : court.winner ===
+                                                              "teamB"
+                                                            ? "bg-slate-50/60 hover:bg-slate-100 border-slate-200/70 text-slate-400"
+                                                            : "bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-600"
+                                                      }`}
+                                                      title="Click to toggle Team A as Winner"
+                                                    >
+                                                      <span className="truncate text-[11px]">
+                                                        {court.teamA.map(
+                                                          (pid, i) => (
+                                                            <React.Fragment
+                                                              key={pid}
+                                                            >
+                                                              {i > 0 && " & "}
+                                                              <span
+                                                                title={
+                                                                  isPlayerDeparted(
+                                                                    pid,
+                                                                  )
+                                                                    ? "Removed from active lineup"
+                                                                    : undefined
+                                                                }
+                                                                className={`${
+                                                                  isPlayerDiscriminated(
+                                                                    pid,
+                                                                  )
+                                                                    ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
+                                                                    : ""
+                                                                } ${
+                                                                  isPlayerDeparted(
+                                                                    pid,
+                                                                  )
+                                                                    ? "opacity-70 italic"
+                                                                    : ""
+                                                                }`}
+                                                              >
+                                                                {getPlayerName(
+                                                                  pid,
+                                                                )}
+                                                              </span>
+                                                            </React.Fragment>
+                                                          ),
+                                                        )}
+                                                      </span>
+                                                      {court.winner ===
+                                                        "teamA" && (
+                                                        <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                      )}
+                                                    </button>
+
+                                                    <div className="col-span-1 text-center text-[9px] font-black uppercase text-slate-400">
+                                                      vs
+                                                    </div>
+
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        handleSetCourtWinner(
+                                                          pastRound.id,
+                                                          court.id,
+                                                          "teamB",
+                                                        )
+                                                      }
+                                                      className={`col-span-5 px-2.5 py-1.5 rounded-xl border text-left transition flex items-center justify-between gap-1.5 cursor-pointer ${
+                                                        court.winner === "teamB"
+                                                          ? "bg-emerald-50/90 hover:bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold shadow-2xs"
+                                                          : court.winner ===
+                                                              "teamA"
+                                                            ? "bg-slate-50/60 hover:bg-slate-100 border-slate-200/70 text-slate-400"
+                                                            : "bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-600"
+                                                      }`}
+                                                      title="Click to toggle Team B as Winner"
+                                                    >
+                                                      <span className="truncate text-[11px]">
+                                                        {court.teamB.map(
+                                                          (pid, i) => (
+                                                            <React.Fragment
+                                                              key={pid}
+                                                            >
+                                                              {i > 0 && " & "}
+                                                              <span
+                                                                title={
+                                                                  isPlayerDeparted(
+                                                                    pid,
+                                                                  )
+                                                                    ? "Removed from active lineup"
+                                                                    : undefined
+                                                                }
+                                                                className={`${
+                                                                  isPlayerDiscriminated(
+                                                                    pid,
+                                                                  )
+                                                                    ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
+                                                                    : ""
+                                                                } ${
+                                                                  isPlayerDeparted(
+                                                                    pid,
+                                                                  )
+                                                                    ? "opacity-70 italic"
+                                                                    : ""
+                                                                }`}
+                                                              >
+                                                                {getPlayerName(
+                                                                  pid,
+                                                                )}
+                                                              </span>
+                                                            </React.Fragment>
+                                                          ),
+                                                        )}
+                                                      </span>
+                                                      {court.winner ===
+                                                        "teamB" && (
+                                                        <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                      )}
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </div>
+                        );
+                      })()}
+
+                    {/* CURRENT MATCH CARD */}
+                    {(() => {
+                      const roundIndex = rounds.length - 1;
+                      const round = rounds[roundIndex];
+                      const isCollapsed = collapsedRounds[round.id] ?? false;
+
+                      const getRoundWinnerText = () => {
+                        const finishedCourts = round.courts.filter(
+                          (c) => c.winner !== undefined,
+                        );
+                        if (finishedCourts.length === 0) return "";
+
+                        return finishedCourts
+                          .map((court) => {
+                            const team = court.winner!;
+                            const pids = court[team];
+                            const names = pids
+                              .map((pid) => getPlayerName(pid))
+                              .join(" & ");
+                            const teamLabel =
+                              team === "teamA" ? "Team A" : "Team B";
+                            if (round.courts.length === 1) {
+                              return `${teamLabel} (${names})`;
+                            } else {
+                              return `Court ${court.id}: ${teamLabel} (${names})`;
+                            }
+                          })
+                          .join(" | ");
                       };
+
+                      const winnerText = getRoundWinnerText();
 
                       return (
                         <motion.div
-                          id={`player-chip-${player.id}`}
-                          key={player.id}
-                          layout
-                          initial={{ scale: 0.92, opacity: 0, y: 6 }}
-                          animate={{ scale: 1, opacity: 1, y: 0 }}
-                          exit={{ scale: 0.92, opacity: 0, y: -6 }}
-                          transition={{ duration: 0.2, ease: "easeOut" }}
-                          className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition border cursor-pointer select-none ${
-                            isSelected
-                              ? "bg-[#e2f13c]/35 border-[#e2f13c] text-[#3e6b39] shadow-sm"
-                              : isDiscriminated
-                                ? "bg-gradient-to-r from-amber-100/95 via-orange-50/95 to-amber-100/85 border-amber-300 text-amber-950 shadow-sm hover:from-amber-200/80 hover:to-orange-100/80"
-                                : isLocked
-                                  ? "bg-[#3e6b39]/10 border-[#3e6b39]/20 text-[#3e6b39]"
-                                  : "bg-white hover:bg-[#f0f4f0] border-slate-200 text-slate-800"
-                          }`}
-                          onClick={() => {
-                            if (
-                              discriminationMode &&
-                              isSelectingDiscriminated
-                            ) {
-                              handleToggleDiscriminatedPlayer(player.id);
-                            } else {
-                              handleToggleLockSelection(player.id);
-                            }
-                          }}
+                          layout="position"
+                          id={`round-card-${round.id}`}
+                          key={`round-${round.id}`}
+                          initial={{ opacity: 0, y: 15 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.25, ease: "easeOut" }}
+                          className="bg-white rounded-3xl shadow-sm border border-slate-200 card-shadow overflow-hidden"
                         >
-                          {/* Toggle selection indicator */}
-                          {discriminationMode && isSelectingDiscriminated ? (
-                            <div
-                              className={`w-3.5 h-3.5 rounded-md border flex items-center justify-center shrink-0 transition ${
-                                isDiscriminated
-                                  ? "bg-gradient-to-br from-amber-500 to-orange-500 border-amber-600 text-white"
-                                  : "border-amber-300 bg-white"
-                              }`}
-                            >
-                              {isDiscriminated && (
-                                <Check
-                                  className="w-2.5 h-2.5 text-white"
-                                  strokeWidth={4}
-                                />
-                              )}
-                            </div>
-                          ) : (
-                            <div
-                              className={`w-3.5 h-3.5 rounded-md border flex items-center justify-center shrink-0 transition ${
-                                isSelected
-                                  ? "bg-[#e2f13c] border-[#8a9600] text-[#3e6b39]"
-                                  : isLocked
-                                    ? "bg-[#3e6b39] border-[#3e6b39] text-white"
-                                    : isDiscriminated
-                                      ? "border-amber-400 bg-amber-200/60"
-                                      : "border-slate-300 bg-slate-50"
-                              }`}
-                            >
-                              {isSelected && (
-                                <Check
-                                  className="w-2.5 h-2.5 text-[#3e6b39]"
-                                  strokeWidth={4}
-                                />
-                              )}
-                              {isLocked && <Lock className="w-2 h-2" />}
-                            </div>
-                          )}
-
-                          <div className="flex flex-col text-left">
-                            <span
-                              className={`leading-tight ${
-                                isDiscriminated
-                                  ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
-                                  : "font-semibold text-slate-900"
-                              }`}
-                            >
-                              {player.name}
-                            </span>
-                            {isLocked && partner && (
-                              <span className="text-[9px] text-[#3e6b39] font-bold">
-                                Partner: {partner.name}
-                              </span>
-                            )}
-                          </div>
-
+                          {/* Round Header */}
                           <div
-                            className="ml-1 bg-[#e2f13c] text-[#3e6b39] font-bold text-[9px] px-1.5 py-0.5 rounded-full shrink-0 font-mono leading-none border border-[#e2f13c]"
-                            title={`Played: ${stats.played} matches | Sat Out: ${stats.satOut} | Wins: ${stats.wins} | Losses: ${stats.losses}`}
-                          >
-                            {stats.wins}W-
-                            {stats.losses}L
-                          </div>
-
-                          <button
-                            id={`btn-remove-player-${player.id}`}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRemovePlayer(player.id);
+                            onClick={() => {
+                              setCollapsedRounds((prev) => ({
+                                ...prev,
+                                [round.id]: !isCollapsed,
+                              }));
                             }}
-                            className="p-0.5 rounded-full hover:bg-black/5 transition text-slate-400 hover:text-slate-600 shrink-0"
-                            title="Remove player"
+                            className="bg-court-green border-b border-[#2e5229] px-4 sm:px-6 py-4 flex items-center justify-between gap-4 text-white cursor-pointer hover:bg-[#325d2d] transition-all duration-200 select-none"
                           >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </motion.div>
-                      );
-                    })}
-                  </AnimatePresence>
-                </motion.div>
-              )}
-            </div>
-
-            {/* PARTNERSHIP ACTIONS */}
-            <AnimatePresence initial={false}>
-              {selectedForLock.length === 2 && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.22, ease: "easeInOut" }}
-                  className="overflow-hidden"
-                >
-                  <div className="mt-4 p-3 bg-[#e2f13c]/20 border border-[#e2f13c] rounded-2xl flex items-center justify-between gap-3">
-                    <div className="text-xs text-[#3e6b39] font-bold">
-                      <span className="font-extrabold">Pair up partners:</span>{" "}
-                      Lock {getPlayerName(selectedForLock[0])} &{" "}
-                      {getPlayerName(selectedForLock[1])} together?
-                    </div>
-                    <button
-                      id="btn-lock-pair"
-                      type="button"
-                      onClick={handleCreateLock}
-                      className="bg-[#3e6b39] hover:bg-[#2e5229] active:scale-97 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      Lock Together
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.section>
-
-          {/* ACTIVE LOCKS LIST */}
-          <AnimatePresence initial={false}>
-            {lockedPairs.length > 0 && (
-              <motion.section
-                layout="position"
-                initial={{ height: 0, opacity: 0, y: -8 }}
-                animate={{ height: "auto", opacity: 1, y: 0 }}
-                exit={{ height: 0, opacity: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: "easeInOut" }}
-                id="locked-pairs-card"
-                className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
-                  activeMobileTab === "players" ? "block" : "hidden lg:block"
-                }`}
-              >
-                <h2 className="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-[#3e6b39]" />
-                  Locked Partnerships ({lockedPairs.length})
-                </h2>
-                <div className="space-y-2">
-                  <AnimatePresence initial={false}>
-                    {lockedPairs.map((pair, index) => (
-                      <motion.div
-                        layout
-                        initial={{ opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.2, ease: "easeOut" }}
-                        id={`lock-pair-row-${index}`}
-                        key={`lock-${pair[0]}-${pair[1]}`}
-                        className="flex items-center justify-between p-3 bg-[#f0f4f0]/40 border border-[#3e6b39]/10 rounded-2xl text-xs"
-                      >
-                        <div className="flex items-center gap-2">
-                          <div className="bg-[#3e6b39]/10 text-[#3e6b39] p-1.5 rounded-lg">
-                            <Lock className="w-3.5 h-3.5" />
-                          </div>
-                          <div className="font-bold text-slate-800">
-                            {getPlayerName(pair[0])}{" "}
-                            <span className="text-[#3e6b39] font-medium mx-1">
-                              &amp;
-                            </span>{" "}
-                            {getPlayerName(pair[1])}
-                          </div>
-                        </div>
-                        <button
-                          id={`btn-unlock-${pair[0]}-${pair[1]}`}
-                          onClick={() => handleUnlockPair(pair)}
-                          className="text-red-500 hover:text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded-xl transition font-bold flex items-center gap-1 cursor-pointer"
-                          title="Break Lock"
-                        >
-                          <Unlock className="w-3.5 h-3.5" />
-                          Unlock
-                        </button>
-                      </motion.div>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              </motion.section>
-            )}
-          </AnimatePresence>
-
-          {/* STATS OVERVIEW */}
-          <AnimatePresence initial={false}>
-            {players.length > 0 ? (
-              <motion.section
-                layout="position"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.25, ease: "easeInOut" }}
-                id="roster-stats-card"
-                className={`bg-white rounded-3xl p-4 sm:p-6 card-shadow border border-gray-200 overflow-hidden ${
-                  activeMobileTab === "stats" ? "block" : "hidden lg:block"
-                }`}
-              >
-                <h2 className="text-base font-bold text-slate-900 mb-1 flex items-center gap-2">
-                  <Award className="w-4.5 h-4.5 text-[#3e6b39]" />
-                  Play Count Leaderboard
-                </h2>
-                <p className="text-slate-500 text-[11px] mb-4">
-                  Dynamic play-counts updated in real-time. Matches generated
-                  attempt to balance this history.
-                </p>
-
-                <div className="overflow-x-auto rounded-2xl border border-slate-100 max-h-[62vh] lg:max-h-64 overflow-y-auto scroll-smooth">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-[#f0f4f0]/60 border-b border-slate-100 text-[#3e6b39] font-bold uppercase tracking-wider">
-                      <tr>
-                        <th className="px-4 py-3">Player Name</th>
-                        <th className="px-4 py-3 text-center">Played</th>
-                        <th className="px-4 py-3 text-center">Wins - Losses</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-slate-700">
-                      {players
-                        .map((p) => ({
-                          id: p.id,
-                          name: p.name,
-                          stats: playerStats.get(p.id) || {
-                            played: 0,
-                            satOut: 0,
-                            wins: 0,
-                            losses: 0,
-                          },
-                        }))
-                        .sort((a, b) => {
-                          // Sort by least played first (lowest played)
-                          if (a.stats.played !== b.stats.played)
-                            return a.stats.played - b.stats.played;
-                          // Put highest wins next
-                          if (b.stats.wins !== a.stats.wins)
-                            return b.stats.wins - a.stats.wins;
-                          return b.stats.satOut - a.stats.satOut; // Then sat out descending
-                        })
-                        .map((item) => {
-                          return (
-                            <motion.tr
-                              layout="position"
-                              transition={{ duration: 0.2, ease: "easeOut" }}
-                              key={item.id}
-                              className="hover:bg-[#f0f4f0]/35 transition"
-                            >
-                              <td className="px-4 py-2.5 font-semibold text-slate-900">
-                                {item.name}
-                              </td>
-                              <td className="px-4 py-2.5 text-center font-mono font-bold text-slate-800">
-                                <span className="bg-[#e2f13c]/40 text-[#3e6b39] font-bold px-2 py-0.5 rounded-full font-mono text-[10px]">
-                                  {item.stats.played}
-                                </span>
-                              </td>
-                              <td className="px-4 py-2.5 text-center font-mono font-bold text-[#3e6b39]">
-                                {item.stats.wins}W - {item.stats.losses}L
-                              </td>
-                            </motion.tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
-                </div>
-              </motion.section>
-            ) : (
-              activeMobileTab === "stats" && (
-                <div
-                  id="stats-empty-state-mobile"
-                  className="lg:hidden bg-white rounded-3xl p-6 card-shadow border border-gray-200 text-center flex flex-col items-center justify-center py-12"
-                >
-                  <div className="w-16 h-16 bg-[#f0f4f0] rounded-full flex items-center justify-center text-[#3e6b39] mb-4 border-2 border-[#e2f13c]">
-                    <Award className="w-8 h-8 text-[#3e6b39]" />
-                  </div>
-                  <h3 className="font-sans text-lg font-bold text-slate-900 mb-1.5">
-                    No Player Stats Yet
-                  </h3>
-                  <p className="text-slate-500 text-xs max-w-xs leading-relaxed mb-5">
-                    Add players to the roster and generate rounds to track games
-                    played, wins, losses, and bench rotations.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveMobileTab("players")}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] text-xs font-extrabold uppercase tracking-wider rounded-xl border border-[#3e6b39]/30 shadow-xs transition cursor-pointer"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    Add Players
-                  </button>
-                </div>
-              )
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* ==========================================
-            RIGHT COLUMN: COURTS & ROUND MATCHUPS
-            ========================================== */}
-        <div
-          className={`lg:col-span-7 space-y-4 sm:space-y-6 lg:space-y-8 ${
-            activeMobileTab === "courts" ? "block" : "hidden lg:block"
-          }`}
-        >
-          {players.length < 2 && rounds.length === 0 ? (
-            /* PLACEHOLDER WHEN NOT ENOUGH PLAYERS */
-            <div
-              id="courts-empty-state"
-              className="bg-white rounded-3xl p-5 sm:p-8 card-shadow border border-gray-200 text-center flex flex-col items-center justify-center py-10 sm:py-16"
-            >
-              <div className="w-16 h-16 sm:w-20 sm:h-20 bg-[#f0f4f0] rounded-full flex items-center justify-center text-[#3e6b39] mb-5 sm:mb-6 border-4 border-[#e2f13c]">
-                <svg
-                  className="w-8 h-8 sm:w-10 sm:h-10 text-[#3e6b39]"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2.5}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-              </div>
-              <h3 className="font-sans text-xl font-bold text-slate-900 mb-2">
-                Build Your Court Lineup
-              </h3>
-              <p className="text-slate-500 text-sm max-w-md leading-relaxed mb-5">
-                Add <b>4+ players</b> to auto-start 2v2 doubles, or{" "}
-                <b>2–3 players</b> for 1v1 / 2v1 games.{" "}
-                <span className="hidden lg:inline">
-                  Add your playing squad in the left column to configure the
-                  game.
-                </span>
-                <span className="lg:hidden">
-                  You currently have <b>{players.length}</b> player
-                  {players.length === 1 ? "" : "s"}.
-                </span>
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveMobileTab("players")}
-                className="lg:hidden mb-5 inline-flex items-center gap-2 px-5 py-3 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider rounded-xl shadow-sm transition cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4" strokeWidth={2.5} />
-                Go to Players Setup ({players.length}/4)
-              </button>
-              <div className="flex flex-wrap justify-center gap-3 sm:gap-4 text-xs font-bold text-[#3e6b39] bg-[#f0f4f0]/60 border border-[#3e6b39]/10 rounded-2xl px-4 py-3">
-                <span className="flex items-center gap-1">
-                  <CheckCircle className="w-4 h-4 text-[#3e6b39]" />{" "}
-                  Auto-Rotations
-                </span>
-                <span className="flex items-center gap-1">
-                  <CheckCircle className="w-4 h-4 text-[#3e6b39]" /> Fair
-                  Sit-out
-                </span>
-                <span className="flex items-center gap-1">
-                  <CheckCircle className="w-4 h-4 text-[#3e6b39]" /> Lock
-                  Partners
-                </span>
-              </div>
-            </div>
-          ) : (
-            /* LIST OF ROUNDS AND COURTS */
-            <div className="space-y-4 sm:space-y-6 lg:space-y-8">
-              <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 bg-white px-4 sm:px-6 py-3.5 sm:py-4 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-200 card-shadow">
-                <div>
-                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                    <Grid className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#3e6b39]" />
-                    Rotations Dashboard
-                  </h2>
-                  <p className="text-[11px] sm:text-xs text-slate-500 hidden xs:block">
-                    Showing generated lineup rounds. Track benched rosters
-                    fairly.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {/* Active Swap Info Banner */}
-                  {selectedSwapSlot && (
-                    <div className="animate-pulse bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl flex items-center gap-2 shrink-0">
-                      <ArrowRightLeft className="w-3.5 h-3.5 text-amber-600" />
-                      <span className="text-[10px] font-bold text-amber-800 uppercase">
-                        Swap Pending
-                      </span>
-                      <button
-                        onClick={() => setSelectedSwapSlot(null)}
-                        className="hover:bg-amber-100 p-0.5 rounded text-amber-700 font-bold text-[10px] cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Court Count & Add/Remove Controls */}
-                  <div className="inline-flex items-center gap-1.5 bg-[#f0f4f0]/80 border border-[#3e6b39]/15 px-2.5 py-1.5 rounded-2xl">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#3e6b39] px-1">
-                      Courts:{" "}
-                      {currentActiveRound
-                        ? currentActiveRound.courts.length
-                        : courtCount}
-                    </span>
-                    {(courtCount > 1 ||
-                      (currentActiveRound &&
-                        currentActiveRound.courts.length > 1)) && (
-                      <button
-                        id="btn-header-remove-court"
-                        type="button"
-                        onClick={() => handleRemoveCourt()}
-                        className="p-1 rounded-lg bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 border border-slate-200 hover:border-red-200 transition cursor-pointer"
-                        title="Remove a court and return its players to the bench"
-                      >
-                        <Minus className="w-3.5 h-3.5" strokeWidth={2.5} />
-                      </button>
-                    )}
-                    <button
-                      id="btn-header-add-court"
-                      type="button"
-                      onClick={handleAddCourt}
-                      aria-disabled={players.length < (courtCount + 1) * 4}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
-                        players.length >= (courtCount + 1) * 4
-                          ? "bg-[#3e6b39] hover:bg-[#2e5229] text-white shadow-2xs"
-                          : "bg-white/70 text-slate-400 border border-slate-200/80"
-                      }`}
-                      title={
-                        players.length >= (courtCount + 1) * 4
-                          ? `Add Court ${courtCount + 1}`
-                          : `Need ${(courtCount + 1) * 4} players for ${courtCount + 1} courts (${(courtCount + 1) * 4 - players.length} more needed)`
-                      }
-                    >
-                      <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
-                      Add Court
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {rounds.length === 0 ? (
-                <div
-                  id="rounds-no-matchups"
-                  className="bg-[#f0f4f0]/40 rounded-3xl p-8 text-center border-2 border-dashed border-[#3e6b39]/20"
-                >
-                  <Shuffle className="w-10 h-10 text-[#3e6b39]/40 mx-auto mb-3" />
-                  <p className="text-slate-600 font-bold mb-2 text-sm">
-                    No rotation matchups generated yet
-                  </p>
-                  <p className="text-slate-400 text-xs mb-4">
-                    Click below to generate the initial fair court round.
-                  </p>
-                  <button
-                    id="btn-generate-initial"
-                    onClick={() => generateMoreRounds(1)}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-xl cursor-pointer"
-                  >
-                    <Shuffle
-                      className="w-4 h-4 text-[#3e6b39]"
-                      strokeWidth={2.5}
-                    />
-                    {players.length === 2
-                      ? "Generate Initial 1 Round (1v1)"
-                      : players.length === 3
-                        ? "Generate Initial 1 Round (2v1)"
-                        : "Generate Initial 1 Round"}
-                  </button>
-                </div>
-              ) : (
-                <div id="rounds-list-container" className="space-y-6">
-                  {/* PAST MATCHES (COLLAPSIBLE DRAWER / PILL) */}
-                  {rounds.length > 1 &&
-                    (() => {
-                      const pastRounds = rounds.slice(0, -1);
-                      const hasMultipleCourtsInHistory =
-                        courtCount > 1 ||
-                        rounds.some((r) => r.courts.length > 1);
-
-                      return (
-                        <div
-                          id="past-matches-section"
-                          className="bg-court-green border border-[#2e5229] rounded-2xl sm:rounded-3xl p-3 sm:p-4 shadow-sm card-shadow transition-all"
-                        >
-                          <button
-                            id="btn-toggle-past-matches"
-                            type="button"
-                            onClick={() =>
-                              setIsPastMatchesOpen((prev) => !prev)
-                            }
-                            className="w-full flex items-center justify-between gap-2 px-1 py-0.5 text-left cursor-pointer select-none"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-xs font-extrabold uppercase tracking-wider text-white/95">
-                                Past Matches ({pastRounds.length})
-                              </span>
-                              <span className="text-[10px] font-bold bg-black/20 text-[#e2f13c] px-2 py-0.5 rounded-full border border-white/10 truncate">
-                                {isPastMatchesOpen
-                                  ? "Hide history"
-                                  : `Round 1${pastRounds.length > 1 ? `–${pastRounds[pastRounds.length - 1].id}` : ""}`}
-                              </span>
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <div className="min-w-0 flex-1">
+                                <h3 className="font-sans font-extrabold text-sm sm:text-base text-white truncate flex items-center gap-2">
+                                  Current Match &bull; Round {round.id}
+                                  {winnerText && (
+                                    <span className="text-ball-yellow text-xs sm:text-sm font-normal truncate hidden xs:inline-flex items-center gap-1 bg-black/25 px-2 py-0.5 rounded-lg border border-ball-yellow/20 ml-2">
+                                      <Award className="w-3.5 h-3.5 text-ball-yellow" />
+                                      Winner: {winnerText}
+                                    </span>
+                                  )}
+                                </h3>
+                                {winnerText && (
+                                  <div className="text-[11px] text-ball-yellow/90 font-bold mt-0.5 truncate flex items-center gap-1 xs:hidden">
+                                    <Award className="w-3 h-3 text-ball-yellow" />
+                                    {winnerText}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            <ChevronRight
-                              className={`w-4 h-4 text-white/85 shrink-0 transition-transform duration-200 ${
-                                isPastMatchesOpen ? "rotate-90" : ""
-                              }`}
-                            />
-                          </button>
 
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                id={`btn-delete-round-${round.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteRound(round.id);
+                                }}
+                                className="p-1.5 hover:bg-white/10 text-white/70 hover:text-white rounded-lg transition cursor-pointer"
+                                title="Delete Round"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+
+                              <ChevronRight
+                                className={`w-5 h-5 text-white/80 transition-transform duration-200 ${isCollapsed ? "" : "rotate-90"}`}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Collapsible Round Content */}
                           <AnimatePresence initial={false}>
-                            {isPastMatchesOpen && (
+                            {!isCollapsed && (
                               <motion.div
                                 initial={{ height: 0, opacity: 0 }}
                                 animate={{ height: "auto", opacity: 1 }}
                                 exit={{ height: 0, opacity: 0 }}
                                 transition={{
-                                  duration: 0.22,
+                                  duration: 0.2,
                                   ease: "easeInOut",
                                 }}
                                 className="overflow-hidden"
                               >
-                                <div
-                                  id="past-matches-scroll"
-                                  ref={pastMatchesScrollRef}
-                                  className="mt-3 max-h-[210px] overflow-y-auto pr-1 space-y-2 scroll-smooth"
-                                >
-                                  {pastRounds.map((pastRound) => {
-                                    const pastRoundIndex = rounds.findIndex(
-                                      (r) => r.id === pastRound.id,
-                                    );
+                                <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    {round.courts.map((court) => {
+                                      // Check if locks are split in this round
+                                      const teamALocked = lockedPairs.find(
+                                        (pair) =>
+                                          pair.includes(court.teamA[0]) &&
+                                          pair.includes(court.teamA[1]),
+                                      );
+                                      const teamBLocked = lockedPairs.find(
+                                        (pair) =>
+                                          pair.includes(court.teamB[0]) &&
+                                          pair.includes(court.teamB[1]),
+                                      );
+                                      const matchType = getCourtMatchType(
+                                        roundIndex,
+                                        court,
+                                      );
 
-                                    return (
-                                      <div
-                                        id={`past-round-card-${pastRound.id}`}
-                                        key={`past-round-${pastRound.id}`}
-                                        className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-2xs flex flex-col gap-2"
-                                      >
-                                        <div className="flex items-center justify-between gap-2">
-                                          <div className="flex items-center gap-2 min-w-0">
-                                            <span className="text-xs font-bold text-slate-800">
-                                              Round {pastRound.id}
-                                            </span>
-                                            {pastRound.courts.length === 1 &&
-                                              !hasMultipleCourtsInHistory &&
-                                              (() => {
-                                                const singleMatchType =
-                                                  getCourtMatchType(
-                                                    pastRoundIndex,
-                                                    pastRound.courts[0],
-                                                  );
-                                                return singleMatchType !==
-                                                  "standard" ? (
-                                                  <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                                                    {singleMatchType ===
-                                                    "winners"
-                                                      ? "Winners"
-                                                      : "Losers"}
+                                      return (
+                                        <div
+                                          id={`court-container-${round.id}-${court.id}`}
+                                          key={`court-${court.id}`}
+                                          className={`relative border-4 rounded-2xl p-3 sm:p-4 text-white shadow-inner overflow-hidden flex flex-col justify-between min-h-[200px] sm:min-h-0 sm:aspect-[1.3] select-none card-shadow transition-all duration-300 ${
+                                            court.winner
+                                              ? "bg-slate-700 border-slate-800"
+                                              : "bg-court-green border-[#254621]"
+                                          }`}
+                                        >
+                                          {/* Court Lines overlay */}
+                                          <div className="absolute inset-0 border-2 border-white/25 pointer-events-none rounded-lg m-1" />
+                                          {/* Kitchen boundary line (Left side) */}
+                                          <div className="absolute top-1 bottom-1 left-[32%] w-0.5 bg-white/25 pointer-events-none" />
+                                          {/* Kitchen boundary line (Right side) */}
+                                          <div className="absolute top-1 bottom-1 right-[32%] w-0.5 bg-white/25 pointer-events-none" />
+                                          {/* Center service line left */}
+                                          <div className="absolute top-[50%] left-1 right-[68%] h-0.5 bg-white/25 pointer-events-none -translate-y-1/2" />
+                                          {/* Center service line right */}
+                                          <div className="absolute top-[50%] right-1 left-[68%] h-0.5 bg-white/25 pointer-events-none -translate-y-1/2" />
+                                          {/* Net mesh line */}
+                                          <div
+                                            className={`absolute top-0 bottom-0 left-1/2 w-1.5 bg-ball-yellow pointer-events-none -translate-x-1/2 z-10 transition-opacity duration-300 ${court.winner ? "opacity-30" : "opacity-100"}`}
+                                          />
+                                          {/* Net Label */}
+                                          <span
+                                            className={`absolute top-2 left-1/2 -translate-x-1/2 bg-ball-yellow text-court-green text-[7px] font-black tracking-widest px-1.5 rounded z-20 select-none uppercase pointer-events-none transition-opacity duration-300 ${court.winner ? "opacity-30" : "opacity-100"}`}
+                                          >
+                                            Net
+                                          </span>
+
+                                          <div className="relative z-20 flex justify-between items-center bg-black/20 rounded-lg px-2.5 py-1 mb-2">
+                                            <div className="flex items-center gap-1.5">
+                                              <span className="text-[10px] font-black tracking-wider uppercase text-ball-yellow">
+                                                Court {court.id}
+                                              </span>
+                                              {court.winner &&
+                                                matchType !== "standard" && (
+                                                  <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-white/80">
+                                                    {matchType === "winners"
+                                                      ? "Winners Match"
+                                                      : "Losers Match"}
                                                   </span>
-                                                ) : null;
-                                              })()}
+                                                )}
+                                            </div>
+                                            <div className="flex items-center gap-1.5">
+                                              {court.winner ? (
+                                                <div className="flex items-center gap-1 bg-black/30 px-1.5 py-0.5 rounded text-[8px] font-black uppercase text-[#e2f13c] tracking-widest">
+                                                  <Award className="w-3 h-3 text-ball-yellow" />
+                                                  {court.winner === "teamA"
+                                                    ? "Team A"
+                                                    : "Team B"}{" "}
+                                                  won!
+                                                </div>
+                                              ) : matchType === "winners" ? (
+                                                <span className="inline-flex items-center gap-1 bg-[#e2f13c]/20 text-[#e2f13c] border border-[#e2f13c]/40 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
+                                                  <Sparkles className="w-2.5 h-2.5 text-[#e2f13c]" />
+                                                  Winners Match
+                                                </span>
+                                              ) : matchType === "losers" ? (
+                                                <span className="inline-flex items-center gap-1 bg-white/15 text-white/90 border border-white/25 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
+                                                  Losers Match
+                                                </span>
+                                              ) : (
+                                                <span className="text-[9px] font-bold text-white/85">
+                                                  {court.teamA.length === 1 &&
+                                                  court.teamB.length === 1
+                                                    ? "Singles 1v1"
+                                                    : court.teamA.length +
+                                                          court.teamB.length ===
+                                                        3
+                                                      ? `Cutthroat ${court.teamA.length}v${court.teamB.length}`
+                                                      : "Doubles 2v2"}
+                                                </span>
+                                              )}
+                                              {round.courts.length > 1 && (
+                                                <button
+                                                  id={`btn-remove-court-${court.id}`}
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleRemoveCourt(court.id)
+                                                  }
+                                                  className="p-0.5 rounded hover:bg-red-500/80 text-white/60 hover:text-white transition cursor-pointer"
+                                                  title={`Remove Court ${court.id} and return players to bench`}
+                                                >
+                                                  <X className="w-3.5 h-3.5" />
+                                                </button>
+                                              )}
+                                            </div>
                                           </div>
 
-                                          <button
-                                            id={`btn-delete-round-${pastRound.id}`}
-                                            onClick={() =>
-                                              handleDeleteRound(pastRound.id)
-                                            }
-                                            className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-500 rounded-lg transition cursor-pointer shrink-0"
-                                            title="Delete Round"
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                          </button>
-                                        </div>
-
-                                        <div className="space-y-2">
-                                          {pastRound.courts.map((court) => {
-                                            const matchType = getCourtMatchType(
-                                              pastRoundIndex,
-                                              court,
-                                            );
-                                            const showCourtBadge =
-                                              hasMultipleCourtsInHistory ||
-                                              pastRound.courts.length > 1 ||
-                                              court.id > 1;
-
-                                            return (
-                                              <div
-                                                key={`past-court-${pastRound.id}-${court.id}`}
-                                                className="space-y-1"
+                                          {/* Active Match Grid: Horizontal Court on all screens */}
+                                          <div className="relative z-20 grid grid-cols-2 gap-x-4 sm:gap-x-12 gap-y-4 flex-1 items-center">
+                                            {/* TEAM A (LEFT HALF) */}
+                                            <div
+                                              className={`flex flex-col gap-2 sm:gap-3 justify-center transition-all duration-300 ${court.winner && court.winner !== "teamA" ? "opacity-35 grayscale-[50%]" : "opacity-100"}`}
+                                            >
+                                              <button
+                                                onClick={() =>
+                                                  handleSetCourtWinner(
+                                                    round.id,
+                                                    court.id,
+                                                    "teamA",
+                                                  )
+                                                }
+                                                className={`py-1.5 px-1.5 rounded-lg transition-all font-black tracking-wider text-[9px] uppercase cursor-pointer flex items-center justify-center gap-1 ${
+                                                  court.winner === "teamA"
+                                                    ? "bg-[#e2f13c] text-[#3e6b39] font-black ring-1 ring-[#e2f13c]/50 shadow-sm"
+                                                    : court.winner === "teamB"
+                                                      ? "bg-black/10 text-white/30 hover:bg-black/15"
+                                                      : "bg-black/20 hover:bg-black/30 text-white/60 hover:text-white"
+                                                }`}
+                                                title="Tap to set Team A as Winner"
                                               >
-                                                {showCourtBadge && (
-                                                  <div className="flex items-center gap-1.5">
-                                                    <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#3e6b39] bg-[#f0f4f0] px-1.5 py-0.5 rounded">
-                                                      Court {court.id}
+                                                {court.winner === "teamA" && (
+                                                  <Award
+                                                    className="w-3 h-3 text-[#3e6b39]"
+                                                    strokeWidth={3}
+                                                  />
+                                                )}
+                                                Team A {teamALocked && "🔗"}
+                                              </button>
+                                              {court.teamA.map((pid, idx) => {
+                                                const slot: SlotDetails = {
+                                                  roundId: round.id,
+                                                  type: "teamA",
+                                                  courtId: court.id,
+                                                  slotIndex: idx,
+                                                };
+                                                const isDragging =
+                                                  draggingSlot &&
+                                                  draggingSlot.roundId ===
+                                                    round.id &&
+                                                  draggingSlot.type ===
+                                                    "teamA" &&
+                                                  draggingSlot.courtId ===
+                                                    court.id &&
+                                                  draggingSlot.slotIndex ===
+                                                    idx;
+                                                const isHovered =
+                                                  hoveredSlot &&
+                                                  hoveredSlot.roundId ===
+                                                    round.id &&
+                                                  hoveredSlot.type ===
+                                                    "teamA" &&
+                                                  hoveredSlot.courtId ===
+                                                    court.id &&
+                                                  hoveredSlot.slotIndex === idx;
+                                                const isSelectedForSwap =
+                                                  selectedSwapSlot &&
+                                                  selectedSwapSlot.roundId ===
+                                                    round.id &&
+                                                  selectedSwapSlot.type ===
+                                                    "teamA" &&
+                                                  selectedSwapSlot.courtId ===
+                                                    court.id &&
+                                                  selectedSwapSlot.slotIndex ===
+                                                    idx;
+
+                                                const playerLock =
+                                                  lockedPairs.find((pair) =>
+                                                    pair.includes(pid),
+                                                  );
+                                                const isSplit = playerLock
+                                                  ? isPairSplitInRound(
+                                                      playerLock,
+                                                      round,
+                                                    )
+                                                  : false;
+                                                const isDiscriminated =
+                                                  isPlayerDiscriminated(pid);
+
+                                                return (
+                                                  <div
+                                                    id={`slot-A-${round.id}-${court.id}-${idx}`}
+                                                    key={`A-${idx}`}
+                                                    draggable="true"
+                                                    onDragStart={(e) =>
+                                                      handleDragStart(e, slot)
+                                                    }
+                                                    onDragOver={(e) =>
+                                                      handleDragOver(e, slot)
+                                                    }
+                                                    onDrop={(e) =>
+                                                      handleDrop(e, slot)
+                                                    }
+                                                    onDragEnd={handleDragEnd}
+                                                    onClick={() =>
+                                                      handleSlotTap(slot)
+                                                    }
+                                                    className={`relative px-2.5 py-2 rounded-xl text-center cursor-grab active:cursor-grabbing transition text-xs font-bold border-2 flex flex-col justify-center select-none ${
+                                                      isDragging
+                                                        ? "opacity-40 bg-black/25 border-white/20"
+                                                        : isSelectedForSwap
+                                                          ? "bg-amber-400 text-slate-950 border-white shadow-md ring-2 ring-white scale-102 font-black"
+                                                          : isHovered
+                                                            ? "bg-ball-yellow text-court-green border-ball-yellow scale-102 ring-2 ring-white/50 shadow-md"
+                                                            : isDiscriminated
+                                                              ? "bg-gradient-to-r from-amber-500/35 via-orange-400/30 to-amber-500/35 hover:from-amber-500/45 hover:to-amber-500/45 border-amber-300/55 hover:border-amber-200/75 text-amber-50 shadow-sm"
+                                                              : "bg-black/35 hover:bg-black/45 border-white/10 hover:border-white/25 text-white"
+                                                    }`}
+                                                  >
+                                                    <span
+                                                      className={`truncate block pr-1.5 ${
+                                                        isDiscriminated &&
+                                                        !isSelectedForSwap &&
+                                                        !isHovered
+                                                          ? "bg-gradient-to-r from-amber-200 via-yellow-100 to-orange-200 bg-clip-text text-transparent font-extrabold"
+                                                          : ""
+                                                      }`}
+                                                    >
+                                                      {getPlayerName(pid)}
                                                     </span>
-                                                    {matchType !==
-                                                      "standard" && (
-                                                      <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                                                        {matchType === "winners"
-                                                          ? "Winners"
-                                                          : "Losers"}
+                                                    {playerLock && (
+                                                      <span
+                                                        className={`absolute top-1 right-1 shrink-0 ${isSplit ? "text-amber-400" : "text-ball-yellow"}`}
+                                                        title={
+                                                          isSplit
+                                                            ? "Locked partner is split!"
+                                                            : "Partners together!"
+                                                        }
+                                                      >
+                                                        <Lock className="w-2.5 h-2.5" />
                                                       </span>
                                                     )}
                                                   </div>
+                                                );
+                                              })}
+                                            </div>
+
+                                            {/* TEAM B (RIGHT HALF) */}
+                                            <div
+                                              className={`flex flex-col gap-2 sm:gap-3 justify-center transition-all duration-300 ${court.winner && court.winner !== "teamB" ? "opacity-35 grayscale-[50%]" : "opacity-100"}`}
+                                            >
+                                              <button
+                                                onClick={() =>
+                                                  handleSetCourtWinner(
+                                                    round.id,
+                                                    court.id,
+                                                    "teamB",
+                                                  )
+                                                }
+                                                className={`py-1.5 px-1.5 rounded-lg transition-all font-black tracking-wider text-[9px] uppercase cursor-pointer flex items-center justify-center gap-1 ${
+                                                  court.winner === "teamB"
+                                                    ? "bg-[#e2f13c] text-[#3e6b39] font-black ring-1 ring-[#e2f13c]/50 shadow-sm"
+                                                    : court.winner === "teamA"
+                                                      ? "bg-black/10 text-white/30 hover:bg-black/15"
+                                                      : "bg-black/20 hover:bg-black/30 text-white/60 hover:text-white"
+                                                }`}
+                                                title="Tap to set Team B as Winner"
+                                              >
+                                                {court.winner === "teamB" && (
+                                                  <Award
+                                                    className="w-3 h-3 text-[#3e6b39]"
+                                                    strokeWidth={3}
+                                                  />
                                                 )}
+                                                Team B {teamBLocked && "🔗"}
+                                              </button>
+                                              {court.teamB.map((pid, idx) => {
+                                                const slot: SlotDetails = {
+                                                  roundId: round.id,
+                                                  type: "teamB",
+                                                  courtId: court.id,
+                                                  slotIndex: idx,
+                                                };
+                                                const isDragging =
+                                                  draggingSlot &&
+                                                  draggingSlot.roundId ===
+                                                    round.id &&
+                                                  draggingSlot.type ===
+                                                    "teamB" &&
+                                                  draggingSlot.courtId ===
+                                                    court.id &&
+                                                  draggingSlot.slotIndex ===
+                                                    idx;
+                                                const isHovered =
+                                                  hoveredSlot &&
+                                                  hoveredSlot.roundId ===
+                                                    round.id &&
+                                                  hoveredSlot.type ===
+                                                    "teamB" &&
+                                                  hoveredSlot.courtId ===
+                                                    court.id &&
+                                                  hoveredSlot.slotIndex === idx;
+                                                const isSelectedForSwap =
+                                                  selectedSwapSlot &&
+                                                  selectedSwapSlot.roundId ===
+                                                    round.id &&
+                                                  selectedSwapSlot.type ===
+                                                    "teamB" &&
+                                                  selectedSwapSlot.courtId ===
+                                                    court.id &&
+                                                  selectedSwapSlot.slotIndex ===
+                                                    idx;
 
-                                                <div className="grid grid-cols-11 items-center gap-1.5 text-xs">
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      handleSetCourtWinner(
-                                                        pastRound.id,
-                                                        court.id,
-                                                        "teamA",
-                                                      )
+                                                const playerLock =
+                                                  lockedPairs.find((pair) =>
+                                                    pair.includes(pid),
+                                                  );
+                                                const isSplit = playerLock
+                                                  ? isPairSplitInRound(
+                                                      playerLock,
+                                                      round,
+                                                    )
+                                                  : false;
+                                                const isDiscriminated =
+                                                  isPlayerDiscriminated(pid);
+
+                                                return (
+                                                  <div
+                                                    id={`slot-B-${round.id}-${court.id}-${idx}`}
+                                                    key={`B-${idx}`}
+                                                    draggable="true"
+                                                    onDragStart={(e) =>
+                                                      handleDragStart(e, slot)
                                                     }
-                                                    className={`col-span-5 px-2.5 py-1.5 rounded-xl border text-left transition flex items-center justify-between gap-1.5 cursor-pointer ${
-                                                      court.winner === "teamA"
-                                                        ? "bg-emerald-50/90 hover:bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold shadow-2xs"
-                                                        : court.winner ===
-                                                            "teamB"
-                                                          ? "bg-slate-50/60 hover:bg-slate-100 border-slate-200/70 text-slate-400"
-                                                          : "bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-600"
+                                                    onDragOver={(e) =>
+                                                      handleDragOver(e, slot)
+                                                    }
+                                                    onDrop={(e) =>
+                                                      handleDrop(e, slot)
+                                                    }
+                                                    onDragEnd={handleDragEnd}
+                                                    onClick={() =>
+                                                      handleSlotTap(slot)
+                                                    }
+                                                    className={`relative px-2.5 py-2 rounded-xl text-center cursor-grab active:cursor-grabbing transition text-xs font-bold border-2 flex flex-col justify-center select-none ${
+                                                      isDragging
+                                                        ? "opacity-40 bg-black/25 border-white/20"
+                                                        : isSelectedForSwap
+                                                          ? "bg-amber-400 text-slate-950 border-white shadow-md ring-2 ring-white scale-102 font-black"
+                                                          : isHovered
+                                                            ? "bg-ball-yellow text-court-green border-ball-yellow scale-102 ring-2 ring-white/50 shadow-md"
+                                                            : isDiscriminated
+                                                              ? "bg-gradient-to-r from-amber-500/35 via-orange-400/30 to-amber-500/35 hover:from-amber-500/45 hover:to-amber-500/45 border-amber-300/55 hover:border-amber-200/75 text-amber-50 shadow-sm"
+                                                              : "bg-black/35 hover:bg-black/45 border-white/10 hover:border-white/25 text-white"
                                                     }`}
-                                                    title="Click to toggle Team A as Winner"
                                                   >
-                                                    <span className="truncate text-[11px]">
-                                                      {court.teamA.map(
-                                                        (pid, i) => (
-                                                          <React.Fragment
-                                                            key={pid}
-                                                          >
-                                                            {i > 0 && " & "}
-                                                            <span
-                                                              title={
-                                                                isPlayerDeparted(
-                                                                  pid,
-                                                                )
-                                                                  ? "Removed from active lineup"
-                                                                  : undefined
-                                                              }
-                                                              className={`${
-                                                                isPlayerDiscriminated(
-                                                                  pid,
-                                                                )
-                                                                  ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
-                                                                  : ""
-                                                              } ${
-                                                                isPlayerDeparted(
-                                                                  pid,
-                                                                )
-                                                                  ? "opacity-70 italic"
-                                                                  : ""
-                                                              }`}
-                                                            >
-                                                              {getPlayerName(
-                                                                pid,
-                                                              )}
-                                                            </span>
-                                                          </React.Fragment>
-                                                        ),
-                                                      )}
+                                                    <span
+                                                      className={`truncate block pr-1.5 ${
+                                                        isDiscriminated &&
+                                                        !isSelectedForSwap &&
+                                                        !isHovered
+                                                          ? "bg-gradient-to-r from-amber-200 via-yellow-100 to-orange-200 bg-clip-text text-transparent font-extrabold"
+                                                          : ""
+                                                      }`}
+                                                    >
+                                                      {getPlayerName(pid)}
                                                     </span>
-                                                    {court.winner ===
-                                                      "teamA" && (
-                                                      <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                    {playerLock && (
+                                                      <span
+                                                        className={`absolute top-1 right-1 shrink-0 ${isSplit ? "text-amber-400" : "text-ball-yellow"}`}
+                                                        title={
+                                                          isSplit
+                                                            ? "Locked partner is split!"
+                                                            : "Partners together!"
+                                                        }
+                                                      >
+                                                        <Lock className="w-2.5 h-2.5" />
+                                                      </span>
                                                     )}
-                                                  </button>
-
-                                                  <div className="col-span-1 text-center text-[9px] font-black uppercase text-slate-400">
-                                                    vs
                                                   </div>
-
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      handleSetCourtWinner(
-                                                        pastRound.id,
-                                                        court.id,
-                                                        "teamB",
-                                                      )
-                                                    }
-                                                    className={`col-span-5 px-2.5 py-1.5 rounded-xl border text-left transition flex items-center justify-between gap-1.5 cursor-pointer ${
-                                                      court.winner === "teamB"
-                                                        ? "bg-emerald-50/90 hover:bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold shadow-2xs"
-                                                        : court.winner ===
-                                                            "teamA"
-                                                          ? "bg-slate-50/60 hover:bg-slate-100 border-slate-200/70 text-slate-400"
-                                                          : "bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-600"
-                                                    }`}
-                                                    title="Click to toggle Team B as Winner"
-                                                  >
-                                                    <span className="truncate text-[11px]">
-                                                      {court.teamB.map(
-                                                        (pid, i) => (
-                                                          <React.Fragment
-                                                            key={pid}
-                                                          >
-                                                            {i > 0 && " & "}
-                                                            <span
-                                                              title={
-                                                                isPlayerDeparted(
-                                                                  pid,
-                                                                )
-                                                                  ? "Removed from active lineup"
-                                                                  : undefined
-                                                              }
-                                                              className={`${
-                                                                isPlayerDiscriminated(
-                                                                  pid,
-                                                                )
-                                                                  ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
-                                                                  : ""
-                                                              } ${
-                                                                isPlayerDeparted(
-                                                                  pid,
-                                                                )
-                                                                  ? "opacity-70 italic"
-                                                                  : ""
-                                                              }`}
-                                                            >
-                                                              {getPlayerName(
-                                                                pid,
-                                                              )}
-                                                            </span>
-                                                          </React.Fragment>
-                                                        ),
-                                                      )}
-                                                    </span>
-                                                    {court.winner ===
-                                                      "teamB" && (
-                                                      <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                                    )}
-                                                  </button>
-                                                </div>
-                                              </div>
-                                            );
-                                          })}
+                                                );
+                                              })}
+                                            </div>
+                                          </div>
                                         </div>
+                                      );
+                                    })}
+
+                                    {/* IN-GRID ADD COURT CARD (COMPACT PILL ON MOBILE, FULL CARD ON DESKTOP) */}
+                                    {(round.courts.length === 1 ||
+                                      players.length >=
+                                        (round.courts.length + 1) * 4) &&
+                                      (() => {
+                                        const nextCourtNum =
+                                          round.courts.length + 1;
+                                        const neededTotal = nextCourtNum * 4;
+                                        const canAddNow =
+                                          players.length >= neededTotal &&
+                                          round.sittingOut.length >= 4;
+                                        const playersShort = Math.max(
+                                          0,
+                                          neededTotal - players.length,
+                                        );
+
+                                        return (
+                                          <button
+                                            id="btn-grid-add-court"
+                                            type="button"
+                                            onClick={handleAddCourt}
+                                            aria-disabled={!canAddNow}
+                                            className={`relative border-2 border-dashed rounded-2xl p-3.5 sm:p-5 flex flex-row sm:flex-col items-center justify-start sm:justify-center text-left sm:text-center gap-3.5 sm:gap-0 min-h-0 sm:min-h-[220px] sm:aspect-[1.3] select-none transition-all duration-200 ${
+                                              canAddNow
+                                                ? "bg-[#f0f4f0]/50 hover:bg-[#f0f4f0] border-[#3e6b39]/35 hover:border-[#3e6b39] text-[#3e6b39] cursor-pointer group shadow-2xs"
+                                                : "bg-slate-50/70 border-slate-200 text-slate-400 cursor-not-allowed"
+                                            }`}
+                                          >
+                                            <div
+                                              className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shrink-0 sm:mb-3 transition-transform duration-200 ${
+                                                canAddNow
+                                                  ? "bg-[#e2f13c] text-[#3e6b39] border-2 border-[#3e6b39] group-hover:scale-105 shadow-sm"
+                                                  : "bg-slate-100 text-slate-400 border border-slate-200"
+                                              }`}
+                                            >
+                                              <Plus
+                                                className="w-5 h-5 sm:w-6 sm:h-6"
+                                                strokeWidth={2.5}
+                                              />
+                                            </div>
+                                            <div className="flex flex-col min-w-0">
+                                              <span
+                                                className={`text-sm font-extrabold tracking-tight ${
+                                                  canAddNow
+                                                    ? "text-slate-900"
+                                                    : "text-slate-500"
+                                                }`}
+                                              >
+                                                Add Court {nextCourtNum}
+                                              </span>
+                                              <span className="text-[11px] mt-0.5 sm:mt-1 sm:max-w-[210px] leading-snug sm:leading-relaxed">
+                                                {canAddNow
+                                                  ? `Pull 4 players from the bench onto Court ${nextCourtNum}`
+                                                  : playersShort > 0
+                                                    ? `Add ${playersShort} more player${playersShort === 1 ? "" : "s"} (${neededTotal}+ total) to open Court ${nextCourtNum}`
+                                                    : `Need 4 bench players to open Court ${nextCourtNum}`}
+                                              </span>
+                                            </div>
+                                          </button>
+                                        );
+                                      })()}
+                                  </div>
+
+                                  {/* Sitting Out Bench Area */}
+                                  <div className="bg-[#f0f4f0]/40 border border-[#3e6b39]/10 rounded-2xl p-4">
+                                    <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-widest mb-3 flex items-center gap-1.5">
+                                      Bench / Sitting Out (
+                                      {round.sittingOut.length})
+                                    </h4>
+
+                                    {round.sittingOut.length === 0 ? (
+                                      <p className="text-slate-400 text-xs italic">
+                                        Everyone is currently playing on court!
+                                      </p>
+                                    ) : (
+                                      <div className="flex flex-wrap gap-2">
+                                        {round.sittingOut.map((pid, idx) => {
+                                          const slot: SlotDetails = {
+                                            roundId: round.id,
+                                            type: "sittingOut",
+                                            slotIndex: idx,
+                                          };
+                                          const isDragging =
+                                            draggingSlot &&
+                                            draggingSlot.roundId === round.id &&
+                                            draggingSlot.type ===
+                                              "sittingOut" &&
+                                            draggingSlot.slotIndex === idx;
+                                          const isHovered =
+                                            hoveredSlot &&
+                                            hoveredSlot.roundId === round.id &&
+                                            hoveredSlot.type === "sittingOut" &&
+                                            hoveredSlot.slotIndex === idx;
+                                          const isSelectedForSwap =
+                                            selectedSwapSlot &&
+                                            selectedSwapSlot.roundId ===
+                                              round.id &&
+                                            selectedSwapSlot.type ===
+                                              "sittingOut" &&
+                                            selectedSwapSlot.slotIndex === idx;
+
+                                          const playerLock = lockedPairs.find(
+                                            (pair) => pair.includes(pid),
+                                          );
+                                          const isSplit = playerLock
+                                            ? isPairSplitInRound(
+                                                playerLock,
+                                                round,
+                                              )
+                                            : false;
+                                          const isDiscriminated =
+                                            isPlayerDiscriminated(pid);
+
+                                          return (
+                                            <div
+                                              id={`bench-slot-${round.id}-${idx}`}
+                                              key={`bench-${idx}`}
+                                              draggable="true"
+                                              onDragStart={(e) =>
+                                                handleDragStart(e, slot)
+                                              }
+                                              onDragOver={(e) =>
+                                                handleDragOver(e, slot)
+                                              }
+                                              onDrop={(e) =>
+                                                handleDrop(e, slot)
+                                              }
+                                              onDragEnd={handleDragEnd}
+                                              onClick={() =>
+                                                handleSlotTap(slot)
+                                              }
+                                              className={`relative px-3 py-2 rounded-xl text-xs font-bold border cursor-grab active:cursor-grabbing transition select-none flex items-center gap-1.5 ${
+                                                isDragging
+                                                  ? "opacity-40 bg-slate-100 border-slate-200 text-slate-300"
+                                                  : isSelectedForSwap
+                                                    ? "bg-amber-400 text-slate-950 border-amber-500 shadow-md ring-2 ring-amber-400 scale-102 font-black"
+                                                    : isHovered
+                                                      ? "bg-ball-yellow text-court-green border-ball-yellow scale-102 ring-2 ring-slate-200 shadow-md"
+                                                      : isDiscriminated
+                                                        ? "bg-gradient-to-r from-amber-100/95 via-orange-50/95 to-amber-100/85 hover:from-amber-200/80 hover:to-orange-100/80 border-amber-300 text-amber-950 shadow-sm"
+                                                        : "bg-white hover:bg-[#f0f4f0]/80 border-slate-200 text-slate-800 shadow-sm"
+                                              }`}
+                                            >
+                                              <span
+                                                className={
+                                                  isDiscriminated &&
+                                                  !isSelectedForSwap &&
+                                                  !isHovered
+                                                    ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
+                                                    : ""
+                                                }
+                                              >
+                                                {getPlayerName(pid)}
+                                              </span>
+                                              {playerLock && (
+                                                <span
+                                                  className={`${isSplit ? "text-amber-500" : "text-court-green"}`}
+                                                >
+                                                  <Lock className="w-3 h-3" />
+                                                </span>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
                                       </div>
-                                    );
-                                  })}
+                                    )}
+                                  </div>
                                 </div>
                               </motion.div>
                             )}
                           </AnimatePresence>
-                        </div>
+                        </motion.div>
                       );
                     })()}
+                  </div>
+                )}
 
-                  {/* CURRENT MATCH CARD */}
-                  {(() => {
-                    const roundIndex = rounds.length - 1;
-                    const round = rounds[roundIndex];
-                    const isCollapsed = collapsedRounds[round.id] ?? false;
-
-                    const getRoundWinnerText = () => {
-                      const finishedCourts = round.courts.filter(
-                        (c) => c.winner !== undefined,
-                      );
-                      if (finishedCourts.length === 0) return "";
-
-                      return finishedCourts
-                        .map((court) => {
-                          const team = court.winner!;
-                          const pids = court[team];
-                          const names = pids
-                            .map((pid) => getPlayerName(pid))
-                            .join(" & ");
-                          const teamLabel =
-                            team === "teamA" ? "Team A" : "Team B";
-                          if (round.courts.length === 1) {
-                            return `${teamLabel} (${names})`;
-                          } else {
-                            return `Court ${court.id}: ${teamLabel} (${names})`;
-                          }
-                        })
-                        .join(" | ");
-                    };
-
-                    const winnerText = getRoundWinnerText();
-
-                    return (
-                      <motion.div
-                        layout="position"
-                        id={`round-card-${round.id}`}
-                        key={`round-${round.id}`}
-                        initial={{ opacity: 0, y: 15 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.25, ease: "easeOut" }}
-                        className="bg-white rounded-3xl shadow-sm border border-slate-200 card-shadow overflow-hidden"
-                      >
-                        {/* Round Header */}
-                        <div
-                          onClick={() => {
-                            setCollapsedRounds((prev) => ({
-                              ...prev,
-                              [round.id]: !isCollapsed,
-                            }));
-                          }}
-                          className="bg-court-green border-b border-[#2e5229] px-4 sm:px-6 py-4 flex items-center justify-between gap-4 text-white cursor-pointer hover:bg-[#325d2d] transition-all duration-200 select-none"
-                        >
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className="min-w-0 flex-1">
-                              <h3 className="font-sans font-extrabold text-sm sm:text-base text-white truncate flex items-center gap-2">
-                                Current Match &bull; Round {round.id}
-                                {winnerText && (
-                                  <span className="text-ball-yellow text-xs sm:text-sm font-normal truncate hidden xs:inline-flex items-center gap-1 bg-black/25 px-2 py-0.5 rounded-lg border border-ball-yellow/20 ml-2">
-                                    <Award className="w-3.5 h-3.5 text-ball-yellow" />
-                                    Winner: {winnerText}
-                                  </span>
-                                )}
-                              </h3>
-                              {winnerText && (
-                                <div className="text-[11px] text-ball-yellow/90 font-bold mt-0.5 truncate flex items-center gap-1 xs:hidden">
-                                  <Award className="w-3 h-3 text-ball-yellow" />
-                                  {winnerText}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              id={`btn-delete-round-${round.id}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteRound(round.id);
-                              }}
-                              className="p-1.5 hover:bg-white/10 text-white/70 hover:text-white rounded-lg transition cursor-pointer"
-                              title="Delete Round"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-
-                            <ChevronRight
-                              className={`w-5 h-5 text-white/80 transition-transform duration-200 ${isCollapsed ? "" : "rotate-90"}`}
-                            />
-                          </div>
-                        </div>
-
-                        {/* Collapsible Round Content */}
-                        <AnimatePresence initial={false}>
-                          {!isCollapsed && (
-                            <motion.div
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: "auto", opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              transition={{ duration: 0.2, ease: "easeInOut" }}
-                              className="overflow-hidden"
-                            >
-                              <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                  {round.courts.map((court) => {
-                                    // Check if locks are split in this round
-                                    const teamALocked = lockedPairs.find(
-                                      (pair) =>
-                                        pair.includes(court.teamA[0]) &&
-                                        pair.includes(court.teamA[1]),
-                                    );
-                                    const teamBLocked = lockedPairs.find(
-                                      (pair) =>
-                                        pair.includes(court.teamB[0]) &&
-                                        pair.includes(court.teamB[1]),
-                                    );
-                                    const matchType = getCourtMatchType(
-                                      roundIndex,
-                                      court,
-                                    );
-
-                                    return (
-                                      <div
-                                        id={`court-container-${round.id}-${court.id}`}
-                                        key={`court-${court.id}`}
-                                        className={`relative border-4 rounded-2xl p-3 sm:p-4 text-white shadow-inner overflow-hidden flex flex-col justify-between min-h-[200px] sm:min-h-0 sm:aspect-[1.3] select-none card-shadow transition-all duration-300 ${
-                                          court.winner
-                                            ? "bg-slate-700 border-slate-800"
-                                            : "bg-court-green border-[#254621]"
-                                        }`}
-                                      >
-                                        {/* Court Lines overlay */}
-                                        <div className="absolute inset-0 border-2 border-white/25 pointer-events-none rounded-lg m-1" />
-                                        {/* Kitchen boundary line (Left side) */}
-                                        <div className="absolute top-1 bottom-1 left-[32%] w-0.5 bg-white/25 pointer-events-none" />
-                                        {/* Kitchen boundary line (Right side) */}
-                                        <div className="absolute top-1 bottom-1 right-[32%] w-0.5 bg-white/25 pointer-events-none" />
-                                        {/* Center service line left */}
-                                        <div className="absolute top-[50%] left-1 right-[68%] h-0.5 bg-white/25 pointer-events-none -translate-y-1/2" />
-                                        {/* Center service line right */}
-                                        <div className="absolute top-[50%] right-1 left-[68%] h-0.5 bg-white/25 pointer-events-none -translate-y-1/2" />
-                                        {/* Net mesh line */}
-                                        <div
-                                          className={`absolute top-0 bottom-0 left-1/2 w-1.5 bg-ball-yellow pointer-events-none -translate-x-1/2 z-10 transition-opacity duration-300 ${court.winner ? "opacity-30" : "opacity-100"}`}
-                                        />
-                                        {/* Net Label */}
-                                        <span
-                                          className={`absolute top-2 left-1/2 -translate-x-1/2 bg-ball-yellow text-court-green text-[7px] font-black tracking-widest px-1.5 rounded z-20 select-none uppercase pointer-events-none transition-opacity duration-300 ${court.winner ? "opacity-30" : "opacity-100"}`}
-                                        >
-                                          Net
-                                        </span>
-
-                                        <div className="relative z-20 flex justify-between items-center bg-black/20 rounded-lg px-2.5 py-1 mb-2">
-                                          <div className="flex items-center gap-1.5">
-                                            <span className="text-[10px] font-black tracking-wider uppercase text-ball-yellow">
-                                              Court {court.id}
-                                            </span>
-                                            {court.winner &&
-                                              matchType !== "standard" && (
-                                                <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-white/80">
-                                                  {matchType === "winners"
-                                                    ? "Winners Match"
-                                                    : "Losers Match"}
-                                                </span>
-                                              )}
-                                          </div>
-                                          <div className="flex items-center gap-1.5">
-                                            {court.winner ? (
-                                              <div className="flex items-center gap-1 bg-black/30 px-1.5 py-0.5 rounded text-[8px] font-black uppercase text-[#e2f13c] tracking-widest">
-                                                <Award className="w-3 h-3 text-ball-yellow" />
-                                                {court.winner === "teamA"
-                                                  ? "Team A"
-                                                  : "Team B"}{" "}
-                                                won!
-                                              </div>
-                                            ) : matchType === "winners" ? (
-                                              <span className="inline-flex items-center gap-1 bg-[#e2f13c]/20 text-[#e2f13c] border border-[#e2f13c]/40 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
-                                                <Sparkles className="w-2.5 h-2.5 text-[#e2f13c]" />
-                                                Winners Match
-                                              </span>
-                                            ) : matchType === "losers" ? (
-                                              <span className="inline-flex items-center gap-1 bg-white/15 text-white/90 border border-white/25 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider">
-                                                Losers Match
-                                              </span>
-                                            ) : (
-                                              <span className="text-[9px] font-bold text-white/85">
-                                                {court.teamA.length === 1 &&
-                                                court.teamB.length === 1
-                                                  ? "Singles 1v1"
-                                                  : court.teamA.length +
-                                                        court.teamB.length ===
-                                                      3
-                                                    ? `Cutthroat ${court.teamA.length}v${court.teamB.length}`
-                                                    : "Doubles 2v2"}
-                                              </span>
-                                            )}
-                                            {round.courts.length > 1 && (
-                                              <button
-                                                id={`btn-remove-court-${court.id}`}
-                                                type="button"
-                                                onClick={() =>
-                                                  handleRemoveCourt(court.id)
-                                                }
-                                                className="p-0.5 rounded hover:bg-red-500/80 text-white/60 hover:text-white transition cursor-pointer"
-                                                title={`Remove Court ${court.id} and return players to bench`}
-                                              >
-                                                <X className="w-3.5 h-3.5" />
-                                              </button>
-                                            )}
-                                          </div>
-                                        </div>
-
-                                        {/* Active Match Grid: Horizontal Court on all screens */}
-                                        <div className="relative z-20 grid grid-cols-2 gap-x-6 sm:gap-x-12 gap-y-4 flex-1 items-center">
-                                          {/* TEAM A (LEFT HALF) */}
-                                          <div
-                                            className={`flex flex-col gap-2.5 sm:gap-3 justify-center transition-all duration-300 ${court.winner && court.winner !== "teamA" ? "opacity-35 grayscale-[50%]" : "opacity-100"}`}
-                                          >
-                                            <button
-                                              onClick={() =>
-                                                handleSetCourtWinner(
-                                                  round.id,
-                                                  court.id,
-                                                  "teamA",
-                                                )
-                                              }
-                                              className={`py-1 px-1.5 rounded-lg transition-all font-black tracking-wider text-[9px] uppercase cursor-pointer flex items-center justify-center gap-1 ${
-                                                court.winner === "teamA"
-                                                  ? "bg-[#e2f13c] text-[#3e6b39] font-black ring-1 ring-[#e2f13c]/50 shadow-sm"
-                                                  : court.winner === "teamB"
-                                                    ? "bg-black/10 text-white/30 hover:bg-black/15"
-                                                    : "bg-black/20 hover:bg-black/30 text-white/60 hover:text-white"
-                                              }`}
-                                              title="Tap to set Team A as Winner"
-                                            >
-                                              {court.winner === "teamA" && (
-                                                <Award
-                                                  className="w-3 h-3 text-[#3e6b39]"
-                                                  strokeWidth={3}
-                                                />
-                                              )}
-                                              Team A {teamALocked && "🔗"}
-                                            </button>
-                                            {court.teamA.map((pid, idx) => {
-                                              const slot: SlotDetails = {
-                                                roundId: round.id,
-                                                type: "teamA",
-                                                courtId: court.id,
-                                                slotIndex: idx,
-                                              };
-                                              const isDragging =
-                                                draggingSlot &&
-                                                draggingSlot.roundId ===
-                                                  round.id &&
-                                                draggingSlot.type === "teamA" &&
-                                                draggingSlot.courtId ===
-                                                  court.id &&
-                                                draggingSlot.slotIndex === idx;
-                                              const isHovered =
-                                                hoveredSlot &&
-                                                hoveredSlot.roundId ===
-                                                  round.id &&
-                                                hoveredSlot.type === "teamA" &&
-                                                hoveredSlot.courtId ===
-                                                  court.id &&
-                                                hoveredSlot.slotIndex === idx;
-                                              const isSelectedForSwap =
-                                                selectedSwapSlot &&
-                                                selectedSwapSlot.roundId ===
-                                                  round.id &&
-                                                selectedSwapSlot.type ===
-                                                  "teamA" &&
-                                                selectedSwapSlot.courtId ===
-                                                  court.id &&
-                                                selectedSwapSlot.slotIndex ===
-                                                  idx;
-
-                                              const playerLock =
-                                                lockedPairs.find((pair) =>
-                                                  pair.includes(pid),
-                                                );
-                                              const isSplit = playerLock
-                                                ? isPairSplitInRound(
-                                                    playerLock,
-                                                    round,
-                                                  )
-                                                : false;
-                                              const isDiscriminated =
-                                                isPlayerDiscriminated(pid);
-
-                                              return (
-                                                <div
-                                                  id={`slot-A-${round.id}-${court.id}-${idx}`}
-                                                  key={`A-${idx}`}
-                                                  draggable="true"
-                                                  onDragStart={(e) =>
-                                                    handleDragStart(e, slot)
-                                                  }
-                                                  onDragOver={(e) =>
-                                                    handleDragOver(e, slot)
-                                                  }
-                                                  onDrop={(e) =>
-                                                    handleDrop(e, slot)
-                                                  }
-                                                  onDragEnd={handleDragEnd}
-                                                  onClick={() =>
-                                                    handleSlotTap(slot)
-                                                  }
-                                                  className={`relative px-2.5 py-2 rounded-xl text-center cursor-grab active:cursor-grabbing transition text-xs font-bold border-2 flex flex-col justify-center select-none ${
-                                                    isDragging
-                                                      ? "opacity-40 bg-black/25 border-white/20"
-                                                      : isSelectedForSwap
-                                                        ? "bg-amber-400 text-slate-950 border-white shadow-md ring-2 ring-white scale-102 font-black"
-                                                        : isHovered
-                                                          ? "bg-ball-yellow text-court-green border-ball-yellow scale-102 ring-2 ring-white/50 shadow-md"
-                                                          : isDiscriminated
-                                                            ? "bg-gradient-to-r from-amber-500/35 via-orange-400/30 to-amber-500/35 hover:from-amber-500/45 hover:to-amber-500/45 border-amber-300/55 hover:border-amber-200/75 text-amber-50 shadow-sm"
-                                                            : "bg-black/35 hover:bg-black/45 border-white/10 hover:border-white/25 text-white"
-                                                  }`}
-                                                >
-                                                  <span
-                                                    className={`truncate block pr-1.5 ${
-                                                      isDiscriminated &&
-                                                      !isSelectedForSwap &&
-                                                      !isHovered
-                                                        ? "bg-gradient-to-r from-amber-200 via-yellow-100 to-orange-200 bg-clip-text text-transparent font-extrabold"
-                                                        : ""
-                                                    }`}
-                                                  >
-                                                    {getPlayerName(pid)}
-                                                  </span>
-                                                  {playerLock && (
-                                                    <span
-                                                      className={`absolute top-1 right-1 shrink-0 ${isSplit ? "text-amber-400" : "text-ball-yellow"}`}
-                                                      title={
-                                                        isSplit
-                                                          ? "Locked partner is split!"
-                                                          : "Partners together!"
-                                                      }
-                                                    >
-                                                      <Lock className="w-2.5 h-2.5" />
-                                                    </span>
-                                                  )}
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-
-                                          {/* TEAM B (RIGHT HALF) */}
-                                          <div
-                                            className={`flex flex-col gap-2.5 sm:gap-3 justify-center transition-all duration-300 ${court.winner && court.winner !== "teamB" ? "opacity-35 grayscale-[50%]" : "opacity-100"}`}
-                                          >
-                                            <button
-                                              onClick={() =>
-                                                handleSetCourtWinner(
-                                                  round.id,
-                                                  court.id,
-                                                  "teamB",
-                                                )
-                                              }
-                                              className={`py-1 px-1.5 rounded-lg transition-all font-black tracking-wider text-[9px] uppercase cursor-pointer flex items-center justify-center gap-1 ${
-                                                court.winner === "teamB"
-                                                  ? "bg-[#e2f13c] text-[#3e6b39] font-black ring-1 ring-[#e2f13c]/50 shadow-sm"
-                                                  : court.winner === "teamA"
-                                                    ? "bg-black/10 text-white/30 hover:bg-black/15"
-                                                    : "bg-black/20 hover:bg-black/30 text-white/60 hover:text-white"
-                                              }`}
-                                              title="Tap to set Team B as Winner"
-                                            >
-                                              {court.winner === "teamB" && (
-                                                <Award
-                                                  className="w-3 h-3 text-[#3e6b39]"
-                                                  strokeWidth={3}
-                                                />
-                                              )}
-                                              Team B {teamBLocked && "🔗"}
-                                            </button>
-                                            {court.teamB.map((pid, idx) => {
-                                              const slot: SlotDetails = {
-                                                roundId: round.id,
-                                                type: "teamB",
-                                                courtId: court.id,
-                                                slotIndex: idx,
-                                              };
-                                              const isDragging =
-                                                draggingSlot &&
-                                                draggingSlot.roundId ===
-                                                  round.id &&
-                                                draggingSlot.type === "teamB" &&
-                                                draggingSlot.courtId ===
-                                                  court.id &&
-                                                draggingSlot.slotIndex === idx;
-                                              const isHovered =
-                                                hoveredSlot &&
-                                                hoveredSlot.roundId ===
-                                                  round.id &&
-                                                hoveredSlot.type === "teamB" &&
-                                                hoveredSlot.courtId ===
-                                                  court.id &&
-                                                hoveredSlot.slotIndex === idx;
-                                              const isSelectedForSwap =
-                                                selectedSwapSlot &&
-                                                selectedSwapSlot.roundId ===
-                                                  round.id &&
-                                                selectedSwapSlot.type ===
-                                                  "teamB" &&
-                                                selectedSwapSlot.courtId ===
-                                                  court.id &&
-                                                selectedSwapSlot.slotIndex ===
-                                                  idx;
-
-                                              const playerLock =
-                                                lockedPairs.find((pair) =>
-                                                  pair.includes(pid),
-                                                );
-                                              const isSplit = playerLock
-                                                ? isPairSplitInRound(
-                                                    playerLock,
-                                                    round,
-                                                  )
-                                                : false;
-                                              const isDiscriminated =
-                                                isPlayerDiscriminated(pid);
-
-                                              return (
-                                                <div
-                                                  id={`slot-B-${round.id}-${court.id}-${idx}`}
-                                                  key={`B-${idx}`}
-                                                  draggable="true"
-                                                  onDragStart={(e) =>
-                                                    handleDragStart(e, slot)
-                                                  }
-                                                  onDragOver={(e) =>
-                                                    handleDragOver(e, slot)
-                                                  }
-                                                  onDrop={(e) =>
-                                                    handleDrop(e, slot)
-                                                  }
-                                                  onDragEnd={handleDragEnd}
-                                                  onClick={() =>
-                                                    handleSlotTap(slot)
-                                                  }
-                                                  className={`relative px-2.5 py-2 rounded-xl text-center cursor-grab active:cursor-grabbing transition text-xs font-bold border-2 flex flex-col justify-center select-none ${
-                                                    isDragging
-                                                      ? "opacity-40 bg-black/25 border-white/20"
-                                                      : isSelectedForSwap
-                                                        ? "bg-amber-400 text-slate-950 border-white shadow-md ring-2 ring-white scale-102 font-black"
-                                                        : isHovered
-                                                          ? "bg-ball-yellow text-court-green border-ball-yellow scale-102 ring-2 ring-white/50 shadow-md"
-                                                          : isDiscriminated
-                                                            ? "bg-gradient-to-r from-amber-500/35 via-orange-400/30 to-amber-500/35 hover:from-amber-500/45 hover:to-amber-500/45 border-amber-300/55 hover:border-amber-200/75 text-amber-50 shadow-sm"
-                                                            : "bg-black/35 hover:bg-black/45 border-white/10 hover:border-white/25 text-white"
-                                                  }`}
-                                                >
-                                                  <span
-                                                    className={`truncate block pr-1.5 ${
-                                                      isDiscriminated &&
-                                                      !isSelectedForSwap &&
-                                                      !isHovered
-                                                        ? "bg-gradient-to-r from-amber-200 via-yellow-100 to-orange-200 bg-clip-text text-transparent font-extrabold"
-                                                        : ""
-                                                    }`}
-                                                  >
-                                                    {getPlayerName(pid)}
-                                                  </span>
-                                                  {playerLock && (
-                                                    <span
-                                                      className={`absolute top-1 right-1 shrink-0 ${isSplit ? "text-amber-400" : "text-ball-yellow"}`}
-                                                      title={
-                                                        isSplit
-                                                          ? "Locked partner is split!"
-                                                          : "Partners together!"
-                                                      }
-                                                    >
-                                                      <Lock className="w-2.5 h-2.5" />
-                                                    </span>
-                                                  )}
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-
-                                  {/* IN-GRID ADD COURT CARD (COMPACT PILL ON MOBILE, FULL CARD ON DESKTOP) */}
-                                  {(round.courts.length === 1 ||
-                                    players.length >=
-                                      (round.courts.length + 1) * 4) &&
-                                    (() => {
-                                      const nextCourtNum =
-                                        round.courts.length + 1;
-                                      const neededTotal = nextCourtNum * 4;
-                                      const canAddNow =
-                                        players.length >= neededTotal &&
-                                        round.sittingOut.length >= 4;
-                                      const playersShort = Math.max(
-                                        0,
-                                        neededTotal - players.length,
-                                      );
-
-                                      return (
-                                        <button
-                                          id="btn-grid-add-court"
-                                          type="button"
-                                          onClick={handleAddCourt}
-                                          aria-disabled={!canAddNow}
-                                          className={`relative border-2 border-dashed rounded-2xl p-3.5 sm:p-5 flex flex-row sm:flex-col items-center justify-start sm:justify-center text-left sm:text-center gap-3.5 sm:gap-0 min-h-0 sm:min-h-[220px] sm:aspect-[1.3] select-none transition-all duration-200 ${
-                                            canAddNow
-                                              ? "bg-[#f0f4f0]/50 hover:bg-[#f0f4f0] border-[#3e6b39]/35 hover:border-[#3e6b39] text-[#3e6b39] cursor-pointer group shadow-2xs"
-                                              : "bg-slate-50/70 border-slate-200 text-slate-400 cursor-not-allowed"
-                                          }`}
-                                        >
-                                          <div
-                                            className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shrink-0 sm:mb-3 transition-transform duration-200 ${
-                                              canAddNow
-                                                ? "bg-[#e2f13c] text-[#3e6b39] border-2 border-[#3e6b39] group-hover:scale-105 shadow-sm"
-                                                : "bg-slate-100 text-slate-400 border border-slate-200"
-                                            }`}
-                                          >
-                                            <Plus
-                                              className="w-5 h-5 sm:w-6 sm:h-6"
-                                              strokeWidth={2.5}
-                                            />
-                                          </div>
-                                          <div className="flex flex-col min-w-0">
-                                            <span
-                                              className={`text-sm font-extrabold tracking-tight ${
-                                                canAddNow
-                                                  ? "text-slate-900"
-                                                  : "text-slate-500"
-                                              }`}
-                                            >
-                                              Add Court {nextCourtNum}
-                                            </span>
-                                            <span className="text-[11px] mt-0.5 sm:mt-1 sm:max-w-[210px] leading-snug sm:leading-relaxed">
-                                              {canAddNow
-                                                ? `Pull 4 players from the bench onto Court ${nextCourtNum}`
-                                                : playersShort > 0
-                                                  ? `Add ${playersShort} more player${playersShort === 1 ? "" : "s"} (${neededTotal}+ total) to open Court ${nextCourtNum}`
-                                                  : `Need 4 bench players to open Court ${nextCourtNum}`}
-                                            </span>
-                                          </div>
-                                        </button>
-                                      );
-                                    })()}
-                                </div>
-
-                                {/* Sitting Out Bench Area */}
-                                <div className="bg-[#f0f4f0]/40 border border-[#3e6b39]/10 rounded-2xl p-4">
-                                  <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-widest mb-3 flex items-center gap-1.5">
-                                    Bench / Sitting Out (
-                                    {round.sittingOut.length})
-                                  </h4>
-
-                                  {round.sittingOut.length === 0 ? (
-                                    <p className="text-slate-400 text-xs italic">
-                                      Everyone is currently playing on court!
-                                    </p>
-                                  ) : (
-                                    <div className="flex flex-wrap gap-2">
-                                      {round.sittingOut.map((pid, idx) => {
-                                        const slot: SlotDetails = {
-                                          roundId: round.id,
-                                          type: "sittingOut",
-                                          slotIndex: idx,
-                                        };
-                                        const isDragging =
-                                          draggingSlot &&
-                                          draggingSlot.roundId === round.id &&
-                                          draggingSlot.type === "sittingOut" &&
-                                          draggingSlot.slotIndex === idx;
-                                        const isHovered =
-                                          hoveredSlot &&
-                                          hoveredSlot.roundId === round.id &&
-                                          hoveredSlot.type === "sittingOut" &&
-                                          hoveredSlot.slotIndex === idx;
-                                        const isSelectedForSwap =
-                                          selectedSwapSlot &&
-                                          selectedSwapSlot.roundId ===
-                                            round.id &&
-                                          selectedSwapSlot.type ===
-                                            "sittingOut" &&
-                                          selectedSwapSlot.slotIndex === idx;
-
-                                        const playerLock = lockedPairs.find(
-                                          (pair) => pair.includes(pid),
-                                        );
-                                        const isSplit = playerLock
-                                          ? isPairSplitInRound(
-                                              playerLock,
-                                              round,
-                                            )
-                                          : false;
-                                        const isDiscriminated =
-                                          isPlayerDiscriminated(pid);
-
-                                        return (
-                                          <div
-                                            id={`bench-slot-${round.id}-${idx}`}
-                                            key={`bench-${idx}`}
-                                            draggable="true"
-                                            onDragStart={(e) =>
-                                              handleDragStart(e, slot)
-                                            }
-                                            onDragOver={(e) =>
-                                              handleDragOver(e, slot)
-                                            }
-                                            onDrop={(e) => handleDrop(e, slot)}
-                                            onDragEnd={handleDragEnd}
-                                            onClick={() => handleSlotTap(slot)}
-                                            className={`relative px-3 py-2 rounded-xl text-xs font-bold border cursor-grab active:cursor-grabbing transition select-none flex items-center gap-1.5 ${
-                                              isDragging
-                                                ? "opacity-40 bg-slate-100 border-slate-200 text-slate-300"
-                                                : isSelectedForSwap
-                                                  ? "bg-amber-400 text-slate-950 border-amber-500 shadow-md ring-2 ring-amber-400 scale-102 font-black"
-                                                  : isHovered
-                                                    ? "bg-ball-yellow text-court-green border-ball-yellow scale-102 ring-2 ring-slate-200 shadow-md"
-                                                    : isDiscriminated
-                                                      ? "bg-gradient-to-r from-amber-100/95 via-orange-50/95 to-amber-100/85 hover:from-amber-200/80 hover:to-orange-100/80 border-amber-300 text-amber-950 shadow-sm"
-                                                      : "bg-white hover:bg-[#f0f4f0]/80 border-slate-200 text-slate-800 shadow-sm"
-                                            }`}
-                                          >
-                                            <span
-                                              className={
-                                                isDiscriminated &&
-                                                !isSelectedForSwap &&
-                                                !isHovered
-                                                  ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
-                                                  : ""
-                                              }
-                                            >
-                                              {getPlayerName(pid)}
-                                            </span>
-                                            {playerLock && (
-                                              <span
-                                                className={`${isSplit ? "text-amber-500" : "text-court-green"}`}
-                                              >
-                                                <Lock className="w-3 h-3" />
-                                              </span>
-                                            )}
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </motion.div>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {/* ACTION: GENERATE NEXT ROUND */}
-              {rounds.length > 0 && (
-                <div className="flex flex-col items-center gap-2 pt-1 sm:pt-2">
-                  <button
-                    id="btn-generate-more"
-                    onClick={() => generateMoreRounds(1)}
-                    aria-disabled={
-                      Boolean(unfinishedRound) || players.length < 2
-                    }
-                    className={`w-full sm:w-auto justify-center inline-flex items-center gap-2 px-6 py-4 sm:py-3.5 border-2 text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-2xl sm:rounded-xl cursor-pointer ${
-                      unfinishedRound || players.length < 2
-                        ? "bg-slate-100 hover:bg-slate-200 text-slate-500 border-slate-300 shadow-none"
-                        : "bg-[#e2f13c] hover:bg-[#d6e534] active:scale-98 text-[#3e6b39] border-[#3e6b39]"
-                    }`}
-                  >
-                    <Plus
-                      className={`w-4 h-4 ${unfinishedRound || players.length < 2 ? "text-slate-400" : "text-[#3e6b39]"}`}
-                      strokeWidth={3}
-                    />
-                    Generate Next Round (Round {rounds.length + 1})
-                  </button>
-                  {players.length < 2 ? (
-                    <p className="text-[11px] font-semibold text-slate-500 text-center">
-                      Add at least 2 players above to generate Round{" "}
-                      {rounds.length + 1} (Past Matches are preserved above).
-                    </p>
-                  ) : unfinishedRound ? (
-                    <p className="text-[11px] font-semibold text-slate-500 text-center">
-                      {currentActiveRound &&
-                      currentActiveRound.courts.length > 1
-                        ? `Select a winner on at least one court in Round ${unfinishedRound.id} above to generate the next match.`
-                        : `Select a winner in Round ${unfinishedRound.id} above to generate Round ${rounds.length + 1}.`}
-                    </p>
-                  ) : (
-                    ongoingCourtsInCurrent.length > 0 && (
-                      <p className="text-[11px] font-semibold text-[#3e6b39] text-center">
-                        Rotating{" "}
-                        {finishedCourtsInCurrent
-                          .map((c) => `Court ${c.id}`)
-                          .join(", ")}{" "}
-                        &bull;{" "}
-                        {ongoingCourtsInCurrent
-                          .map((c) => `Court ${c.id}`)
-                          .join(", ")}{" "}
-                        will continue playing
+                {/* ACTION: GENERATE NEXT ROUND */}
+                {rounds.length > 0 && (
+                  <div className="flex flex-col items-center gap-2 pt-1 sm:pt-2">
+                    <button
+                      id="btn-generate-more"
+                      onClick={() => generateMoreRounds(1)}
+                      aria-disabled={
+                        Boolean(unfinishedRound) || players.length < 2
+                      }
+                      className={`w-full sm:w-auto justify-center inline-flex items-center gap-2 px-6 py-4 sm:py-3.5 border-2 text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-2xl sm:rounded-xl cursor-pointer ${
+                        unfinishedRound || players.length < 2
+                          ? "bg-slate-100 hover:bg-slate-200 text-slate-500 border-slate-300 shadow-none"
+                          : "bg-[#e2f13c] hover:bg-[#d6e534] active:scale-98 text-[#3e6b39] border-[#3e6b39]"
+                      }`}
+                    >
+                      <Plus
+                        className={`w-4 h-4 ${unfinishedRound || players.length < 2 ? "text-slate-400" : "text-[#3e6b39]"}`}
+                        strokeWidth={3}
+                      />
+                      Generate Next Round (Round {rounds.length + 1})
+                    </button>
+                    {players.length < 2 ? (
+                      <p className="text-[11px] font-semibold text-slate-500 text-center">
+                        Add at least 2 players above to generate Round{" "}
+                        {rounds.length + 1} (Past Matches are preserved above).
                       </p>
-                    )
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+                    ) : unfinishedRound ? (
+                      <p className="text-[11px] font-semibold text-slate-500 text-center">
+                        {currentActiveRound &&
+                        currentActiveRound.courts.length > 1
+                          ? `Select a winner on at least one court in Round ${unfinishedRound.id} above to generate the next match.`
+                          : `Select a winner in Round ${unfinishedRound.id} above to generate Round ${rounds.length + 1}.`}
+                      </p>
+                    ) : (
+                      ongoingCourtsInCurrent.length > 0 && (
+                        <p className="text-[11px] font-semibold text-[#3e6b39] text-center">
+                          Rotating{" "}
+                          {finishedCourtsInCurrent
+                            .map((c) => `Court ${c.id}`)
+                            .join(", ")}{" "}
+                          &bull;{" "}
+                          {ongoingCourtsInCurrent
+                            .map((c) => `Court ${c.id}`)
+                            .join(", ")}{" "}
+                          will continue playing
+                        </p>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
       )}
 
       {/* ==========================================
@@ -3852,7 +3879,7 @@ export default function PickleballQueueGenerator() {
           aria-label="Mobile navigation"
           className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] lg:hidden"
         >
-          <div className="max-w-md mx-auto grid grid-cols-3 gap-1 px-3 py-1.5">
+          <div className="max-w-md mx-auto grid grid-cols-3 gap-1 px-3 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]">
             <button
               id="mobile-tab-courts"
               type="button"
@@ -3987,7 +4014,7 @@ export default function PickleballQueueGenerator() {
 
               <p className="text-slate-500 text-sm leading-relaxed mb-6">
                 {organization
-                  ? "This archives the current queue session and opens a fresh board. Your Organization's Standings, Valorant Ranks, and Hall of Fame will be preserved."
+                  ? "This archives the current queue session and opens a fresh board. Your Organization's Standings, Ranks, and Hall of Fame will be preserved."
                   : "Are you absolutely sure? This action will permanently remove all players, partnerships, history stats, and generated matchup rounds."}
               </p>
 
