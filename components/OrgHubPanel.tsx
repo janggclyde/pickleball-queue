@@ -35,7 +35,6 @@ interface OrgHubPanelProps {
   sessions: SessionSummary[];
   activeSessionPlayers: SessionPlayer[];
   generatingAvatarIds: Record<string, boolean>;
-  aiConfigured: boolean;
   storageConfigured: boolean;
   onAddOrgPlayers: (namesInput: string) => Promise<void>;
   onRenameOrgPlayer: (playerId: string, name: string) => Promise<void>;
@@ -58,7 +57,6 @@ export function OrgHubPanel({
   sessions,
   activeSessionPlayers,
   generatingAvatarIds,
-  aiConfigured,
   storageConfigured,
   onAddOrgPlayers,
   onRenameOrgPlayer,
@@ -457,12 +455,11 @@ export function OrgHubPanel({
               <div>
                 <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-[#3e6b39]" />
-                  Organization Roster &amp; Cartoony Player Cards
+                  Organization Roster &amp; Player Cards
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Upload any player photo to generate a cartoony esports
-                  portrait with Gemini AI, and check in who&apos;s playing
-                  today.
+                  Upload any player photo to customize their Player Card, and
+                  check in who&apos;s playing today.
                 </p>
               </div>
               {standings.length > 0 && (
@@ -483,18 +480,21 @@ export function OrgHubPanel({
               )}
             </div>
 
-            {(!aiConfigured || !storageConfigured) && (
+            {!storageConfigured && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-900">
-                <strong>AI Player Cards setup note:</strong>{" "}
-                {!aiConfigured && "GEMINI_API_KEY "}
-                {!aiConfigured && !storageConfigured && "and "}
-                {!storageConfigured &&
-                  "SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY "}
+                <strong>Player Card photo upload setup note:</strong>{" "}
+                <code className="font-mono bg-amber-100 px-1 rounded">
+                  SUPABASE_URL
+                </code>{" "}
+                and{" "}
+                <code className="font-mono bg-amber-100 px-1 rounded">
+                  SUPABASE_SERVICE_ROLE_KEY
+                </code>{" "}
                 must be set in{" "}
                 <code className="font-mono bg-amber-100 px-1 rounded">
-                  .env
+                  .env.local
                 </code>{" "}
-                for photo-to-cartoon generation &amp; upload.
+                for photo uploads.
               </div>
             )}
 

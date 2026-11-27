@@ -4,13 +4,11 @@ import { getDb, isDatabaseConfigured } from "@/db";
 import { organizations } from "@/db/schema";
 import { getAuthenticatedOrgId } from "@/lib/auth";
 import { isSupabaseStorageConfigured } from "@/lib/supabase";
-import { isGeminiConfigured } from "@/lib/gemini-avatar";
 
 export async function GET() {
   const capabilities = {
     dbConfigured: isDatabaseConfigured(),
     storageConfigured: isSupabaseStorageConfigured(),
-    aiConfigured: isGeminiConfigured(),
   };
 
   if (!capabilities.dbConfigured) {

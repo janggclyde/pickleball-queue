@@ -3,7 +3,6 @@ import { and, eq } from "drizzle-orm";
 import { getDb, isDatabaseConfigured } from "@/db";
 import { orgPlayers } from "@/db/schema";
 import { getAuthenticatedOrgId } from "@/lib/auth";
-import { generateCartoonAvatar, isGeminiConfigured } from "@/lib/gemini-avatar";
 import { toOrgPlayerProfile } from "@/lib/org-stats";
 import { isSupabaseStorageConfigured, uploadPlayerAvatar } from "@/lib/supabase";
 
@@ -17,20 +16,11 @@ export async function POST(
       { status: 503 },
     );
   }
-  if (!isGeminiConfigured()) {
-    return NextResponse.json(
-      {
-        error:
-          "GEMINI_API_KEY is not configured. Add it to .env to generate cartoony player cards.",
-      },
-      { status: 503 },
-    );
-  }
   if (!isSupabaseStorageConfigured()) {
     return NextResponse.json(
       {
         error:
-          "Supabase Storage is not configured. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to .env.",
+          "Supabase Storage is not configured. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to .env.local.",
       },
       { status: 503 },
     );
@@ -84,17 +74,12 @@ export async function POST(
     }
 
     const rawBuffer = Buffer.from(await file.arrayBuffer());
-    const cartoon = await generateCartoonAvatar({
-      imageBuffer: rawBuffer,
-      mimeType: file.type,
-      playerName: player.name,
-    });
 
     const uploaded = await uploadPlayerAvatar({
       organizationId: orgId,
       playerId: player.id,
-      buffer: cartoon.buffer,
-      contentType: cartoon.mimeType,
+      buffer: rawBuffer,
+      contentType: file.type,
       previousPath: player.avatarStoragePath,
     });
 
@@ -114,7 +99,7 @@ export async function POST(
   } catch (err) {
     console.error("POST /api/org/players/[playerId]/avatar error:", err);
     const message =
-      err instanceof Error ? err.message : "Failed to generate cartoon avatar.";
+      err instanceof Error ? err.message : "Failed to upload player photo.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

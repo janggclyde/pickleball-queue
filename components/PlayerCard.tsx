@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef } from "react";
-import { Camera, Flame, Loader2, Sparkles, Trophy } from "lucide-react";
+import { Camera, Flame, Loader2, Trophy } from "lucide-react";
 import type { OrgPlayerProfile } from "@/lib/types";
 import { getValorantRank } from "@/lib/valorant";
 import { ValorantRankEmblem } from "./ValorantRankBadge";
@@ -102,7 +102,7 @@ export function PlayerCard({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={player.avatarUrl}
-              alt={`${player.name} cartoon player card`}
+              alt={`${player.name} player card`}
               className="w-full h-full object-cover"
             />
           ) : (
@@ -115,7 +115,7 @@ export function PlayerCard({
                 {initials || "?"}
               </span>
               <span className="text-[9px] uppercase tracking-widest text-white/45 mt-0.5">
-                No Card
+                No Photo
               </span>
             </div>
           )}
@@ -124,7 +124,7 @@ export function PlayerCard({
             <div className="absolute inset-0 bg-black/75 backdrop-blur-xs flex flex-col items-center justify-center text-white gap-1.5 p-2 text-center">
               <Loader2 className="w-6 h-6 animate-spin text-[#e2f13c]" />
               <span className="text-[10px] font-bold leading-tight">
-                Cartoonizing...
+                Uploading...
               </span>
             </div>
           )}
@@ -144,21 +144,12 @@ export function PlayerCard({
                 className="absolute inset-x-0 bottom-0 py-1.5 px-2 bg-black/75 hover:bg-[#3e6b39] text-white text-[10px] font-bold flex items-center justify-center gap-1 transition opacity-95 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
                 title={
                   player.avatarUrl
-                    ? "Upload new photo & regenerate cartoon card"
-                    : "Upload photo to generate cartoon card"
+                    ? "Upload a new photo for this player card"
+                    : "Upload photo for this player card"
                 }
               >
-                {player.avatarUrl ? (
-                  <>
-                    <Sparkles className="w-3 h-3 text-[#e2f13c]" />
-                    Regenerate
-                  </>
-                ) : (
-                  <>
-                    <Camera className="w-3 h-3 text-[#e2f13c]" />
-                    Add Photo
-                  </>
-                )}
+                <Camera className="w-3 h-3 text-[#e2f13c]" />
+                {player.avatarUrl ? "Change Photo" : "Add Photo"}
               </button>
             </>
           )}

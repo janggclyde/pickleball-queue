@@ -85,7 +85,6 @@ export default function PickleballQueueGenerator() {
   const [capabilities, setCapabilities] = useState({
     dbConfigured: false,
     storageConfigured: false,
-    aiConfigured: false,
   });
   const [organization, setOrganization] = useState<OrgSummary | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -222,7 +221,6 @@ export default function PickleballQueueGenerator() {
               capabilities: {
                 dbConfigured: false,
                 storageConfigured: false,
-                aiConfigured: false,
               },
             };
 
@@ -873,18 +871,18 @@ export default function PickleballQueueGenerator() {
       const data = await res.json();
       if (!res.ok) {
         showToastNotification(
-          data.error || "Failed to generate cartoon avatar.",
+          data.error || "Failed to upload player photo.",
           "error",
         );
         return;
       }
       await refreshOrgData();
       showToastNotification(
-        `Generated cartoony player card for ${data.player.name}!`,
+        `Updated player card photo for ${data.player.name}!`,
         "success",
       );
     } catch {
-      showToastNotification("Failed to upload & cartoonize image.", "error");
+      showToastNotification("Failed to upload photo.", "error");
     } finally {
       setGeneratingAvatarIds((prev) => ({ ...prev, [playerId]: false }));
     }
@@ -2100,7 +2098,6 @@ export default function PickleballQueueGenerator() {
           sessions={orgSessions}
           activeSessionPlayers={players}
           generatingAvatarIds={generatingAvatarIds}
-          aiConfigured={capabilities.aiConfigured}
           storageConfigured={capabilities.storageConfigured}
           onAddOrgPlayers={handleAddOrgPlayersFromHub}
           onRenameOrgPlayer={handleRenameOrgPlayer}
