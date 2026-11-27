@@ -28,41 +28,31 @@ import {
   ArrowRightLeft,
   Sparkles,
   Check,
-  Copy,
+  Building2,
+  LogOut,
+  QrCode,
+  Trophy,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-
-// ==========================================
-// TYPES
-// ==========================================
-interface Player {
-  id: string;
-  name: string;
-  baselinePlayed?: number;
-}
-
-type LockedPair = [string, string];
-
-interface CourtMatchup {
-  id: number;
-  teamA: [string, string]; // [player1Id, player2Id]
-  teamB: [string, string]; // [player1Id, player2Id]
-  winner?: "teamA" | "teamB";
-  startedInRound?: number;
-}
-
-interface Round {
-  id: number;
-  courts: CourtMatchup[];
-  sittingOut: string[]; // playerIds sitting out
-}
-
-interface SlotDetails {
-  roundId: number;
-  type: "teamA" | "teamB" | "sittingOut";
-  courtId?: number;
-  slotIndex: number;
-}
+import type {
+  CourtMatchup,
+  LockedPair,
+  OrgPlayerProfile,
+  OrgSummary,
+  QueueState,
+  Round,
+  SessionPlayer,
+  SessionSummary,
+  SlotDetails,
+} from "@/lib/types";
+import type { HallOfFameSummary } from "@/lib/org-stats";
+import {
+  buildCourtsFromPool,
+  removePlayerNonDestructively,
+} from "@/lib/rotation";
+import { OrgAuthModal } from "@/components/OrgAuthModal";
+import { OrgHubPanel } from "@/components/OrgHubPanel";
+import { QrShareModal } from "@/components/QrShareModal";
 
 interface Toast {
   message: string;
@@ -73,10 +63,13 @@ export default function PickleballQueueGenerator() {
   // ==========================================
   // STATE
   // ==========================================
-  const [players, setPlayers] = useState<Player[]>([]);
+  const [players, setPlayers] = useState<SessionPlayer[]>([]);
   const [lockedPairs, setLockedPairs] = useState<LockedPair[]>([]);
   const [rounds, setRounds] = useState<Round[]>([]);
   const [courtCount, setCourtCount] = useState<number>(1);
+  const [departedPlayerNames, setDepartedPlayerNames] = useState<
+    Record<string, string>
+  >({});
   const [playerInput, setPlayerInput] = useState("");
   const [selectedForLock, setSelectedForLock] = useState<string[]>([]);
 
@@ -87,6 +80,30 @@ export default function PickleballQueueGenerator() {
     useState(true);
   const [isSelectingDiscriminated, setIsSelectingDiscriminated] =
     useState(false);
+
+  // Organization & Database State
+  const [capabilities, setCapabilities] = useState({
+    dbConfigured: false,
+    storageConfigured: false,
+    aiConfigured: false,
+  });
+  const [organization, setOrganization] = useState<OrgSummary | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionShareToken, setSessionShareToken] = useState<string | null>(
+    null,
+  );
+  const [sessionTitle, setSessionTitle] = useState<string>("Active Queue");
+  const [orgStandings, setOrgStandings] = useState<OrgPlayerProfile[]>([]);
+  const [orgHallOfFame, setOrgHallOfFame] = useState<HallOfFameSummary | null>(
+    null,
+  );
+  const [orgSessions, setOrgSessions] = useState<SessionSummary[]>([]);
+  const [appView, setAppView] = useState<"queue" | "org">("queue");
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [generatingAvatarIds, setGeneratingAvatarIds] = useState<
+    Record<string, boolean>
+  >({});
 
   // Interactive UI States
   const [mounted, setMounted] = useState(false);
@@ -114,6 +131,7 @@ export default function PickleballQueueGenerator() {
 
   // Scroll ref for Past Matches container
   const pastMatchesScrollRef = useRef<HTMLDivElement>(null);
+  const skipNextDbSaveRef = useRef(true);
 
   useEffect(() => {
     if (!pastMatchesScrollRef.current || !isPastMatchesOpen) return;
@@ -124,12 +142,12 @@ export default function PickleballQueueGenerator() {
   // ==========================================
   // HELPER FUNCTIONS & TOASTS
   // ==========================================
-  const showToastNotification = (
-    message: string,
-    type: "success" | "error" | "info" = "success",
-  ) => {
-    setToast({ message, type });
-  };
+  const showToastNotification = useCallback(
+    (message: string, type: "success" | "error" | "info" = "success") => {
+      setToast({ message, type });
+    },
+    [],
+  );
 
   // Clear toast after 3 seconds
   useEffect(() => {
@@ -138,75 +156,166 @@ export default function PickleballQueueGenerator() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // ==========================================
-  // HYDRATION & LOCAL STORAGE
-  // ==========================================
-  // Handle initial loading
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      try {
-        const storedPlayers = localStorage.getItem("pb_players");
-        const storedLocks = localStorage.getItem("pb_locks");
-        const storedRounds = localStorage.getItem("pb_rounds");
-        const storedCourtCount = localStorage.getItem("pb_court_count");
-        const storedDiscriminationMode = localStorage.getItem(
-          "pb_discrimination_mode",
-        );
-        const storedDiscriminatedIds = localStorage.getItem(
-          "pb_discriminated_ids",
-        );
-        const storedDiscriminationMixups = localStorage.getItem(
-          "pb_discrimination_mixups",
-        );
+  const applyQueueState = useCallback((state: QueueState) => {
+    setPlayers(state.players || []);
+    setLockedPairs(state.lockedPairs || []);
+    setRounds(state.rounds || []);
+    setCourtCount(state.courtCount >= 1 ? state.courtCount : 1);
+    setDiscriminationMode(Boolean(state.discriminationMode));
+    setDiscriminatedIds(state.discriminatedIds || []);
+    setAllowDiscriminationMixups(
+      state.allowDiscriminationMixups === undefined
+        ? true
+        : Boolean(state.allowDiscriminationMixups),
+    );
+    setDepartedPlayerNames(state.departedPlayerNames || {});
+    if ((state.players?.length || 0) >= 4 || (state.rounds?.length || 0) > 0) {
+      setActiveMobileTab("courts");
+    }
+  }, []);
 
-        if (storedPlayers) {
-          const parsedPlayers: Player[] = JSON.parse(storedPlayers);
+  const refreshOrgData = useCallback(async () => {
+    try {
+      const res = await fetch("/api/org/players", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setOrgStandings(data.standings || []);
+      setOrgHallOfFame(data.hallOfFame || null);
+      setOrgSessions(data.sessions || []);
+    } catch (err) {
+      console.error("Failed to refresh org data:", err);
+    }
+  }, []);
+
+  const loadCurrentDbSession = useCallback(async () => {
+    try {
+      const res = await fetch("/api/sessions/current", { cache: "no-store" });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (!data.dbConfigured || !data.session) return false;
+
+      skipNextDbSaveRef.current = true;
+      setSessionId(data.session.id);
+      setSessionShareToken(data.session.shareToken);
+      setSessionTitle(data.session.title || "Active Queue");
+      applyQueueState(data.session.state);
+      return true;
+    } catch (err) {
+      console.error("Error loading DB session:", err);
+      return false;
+    }
+  }, [applyQueueState]);
+
+  // ==========================================
+  // HYDRATION, LOCAL STORAGE & DATABASE LOAD
+  // ==========================================
+  useEffect(() => {
+    let active = true;
+
+    async function hydrate() {
+      try {
+        const authRes = await fetch("/api/auth/me", { cache: "no-store" });
+        const authData = authRes.ok
+          ? await authRes.json()
+          : {
+              organization: null,
+              capabilities: {
+                dbConfigured: false,
+                storageConfigured: false,
+                aiConfigured: false,
+              },
+            };
+
+        if (!active) return;
+        setCapabilities(authData.capabilities);
+        setOrganization(authData.organization);
+
+        let loadedFromDb = false;
+        if (authData.capabilities?.dbConfigured) {
+          loadedFromDb = await loadCurrentDbSession();
+          if (authData.organization) {
+            await refreshOrgData();
+          }
+        }
+
+        if (!loadedFromDb && active) {
+          const storedPlayers = localStorage.getItem("pb_players");
+          const storedLocks = localStorage.getItem("pb_locks");
+          const storedRounds = localStorage.getItem("pb_rounds");
+          const storedCourtCount = localStorage.getItem("pb_court_count");
+          const storedDiscriminationMode = localStorage.getItem(
+            "pb_discrimination_mode",
+          );
+          const storedDiscriminatedIds = localStorage.getItem(
+            "pb_discriminated_ids",
+          );
+          const storedDiscriminationMixups = localStorage.getItem(
+            "pb_discrimination_mixups",
+          );
+          const storedDeparted = localStorage.getItem("pb_departed_players");
+
+          const parsedPlayers: SessionPlayer[] = storedPlayers
+            ? JSON.parse(storedPlayers)
+            : [];
+          const parsedRounds: Round[] = storedRounds
+            ? JSON.parse(storedRounds)
+            : [];
+
           setPlayers(parsedPlayers);
-          if (parsedPlayers.length >= 4) {
+          if (parsedPlayers.length >= 4 || parsedRounds.length > 0) {
             setActiveMobileTab("courts");
           }
-        }
-        if (storedLocks) setLockedPairs(JSON.parse(storedLocks));
-        if (storedRounds) {
-          const parsedRounds: Round[] = JSON.parse(storedRounds);
-          setRounds(parsedRounds);
-          if (!storedCourtCount && parsedRounds.length > 0) {
-            const lastRoundCourts =
-              parsedRounds[parsedRounds.length - 1].courts.length;
-            if (lastRoundCourts > 1) setCourtCount(lastRoundCourts);
+          if (storedLocks) setLockedPairs(JSON.parse(storedLocks));
+          if (storedRounds) {
+            setRounds(parsedRounds);
+            if (!storedCourtCount && parsedRounds.length > 0) {
+              const lastRoundCourts =
+                parsedRounds[parsedRounds.length - 1].courts.length;
+              if (lastRoundCourts > 1) setCourtCount(lastRoundCourts);
+            }
           }
-        }
-        if (storedCourtCount) {
-          const parsedCount = JSON.parse(storedCourtCount);
-          if (typeof parsedCount === "number" && parsedCount >= 1) {
-            setCourtCount(parsedCount);
+          if (storedCourtCount) {
+            const parsedCount = JSON.parse(storedCourtCount);
+            if (typeof parsedCount === "number" && parsedCount >= 1) {
+              setCourtCount(parsedCount);
+            }
           }
-        }
-        if (storedDiscriminationMode) {
-          setDiscriminationMode(JSON.parse(storedDiscriminationMode));
-        }
-        if (storedDiscriminatedIds) {
-          setDiscriminatedIds(JSON.parse(storedDiscriminatedIds));
-        }
-        if (storedDiscriminationMixups !== null) {
-          setAllowDiscriminationMixups(JSON.parse(storedDiscriminationMixups));
+          if (storedDiscriminationMode) {
+            setDiscriminationMode(JSON.parse(storedDiscriminationMode));
+          }
+          if (storedDiscriminatedIds) {
+            setDiscriminatedIds(JSON.parse(storedDiscriminatedIds));
+          }
+          if (storedDiscriminationMixups !== null) {
+            setAllowDiscriminationMixups(
+              JSON.parse(storedDiscriminationMixups),
+            );
+          }
+          if (storedDeparted) {
+            setDepartedPlayerNames(JSON.parse(storedDeparted));
+          }
         }
       } catch (err) {
-        console.error("Error loading localStorage data:", err);
+        console.error("Error hydrating session:", err);
         showToastNotification(
           "Failed to load your saved session. Storage might be restricted.",
           "error",
         );
+      } finally {
+        if (active) setMounted(true);
       }
-      setMounted(true);
-    }, 0);
+    }
 
-    return () => clearTimeout(timer);
-  }, []);
+    hydrate();
+    return () => {
+      active = false;
+    };
+  }, [loadCurrentDbSession, refreshOrgData, showToastNotification]);
 
-  // Save changes to local storage
+  // Save changes to localStorage + debounced Database sync
   useEffect(() => {
     if (!mounted) return;
+
     try {
       localStorage.setItem("pb_players", JSON.stringify(players));
       localStorage.setItem("pb_locks", JSON.stringify(lockedPairs));
@@ -224,15 +333,58 @@ export default function PickleballQueueGenerator() {
         "pb_discrimination_mixups",
         JSON.stringify(allowDiscriminationMixups),
       );
+      localStorage.setItem(
+        "pb_departed_players",
+        JSON.stringify(departedPlayerNames),
+      );
     } catch (err) {
       console.error("Error saving localStorage data:", err);
-      setTimeout(() => {
-        showToastNotification(
-          "Storage limit reached! Cannot save changes.",
-          "error",
-        );
-      }, 0);
     }
+
+    if (!capabilities.dbConfigured) return;
+    if (skipNextDbSaveRef.current) {
+      skipNextDbSaveRef.current = false;
+      return;
+    }
+
+    const statePayload: QueueState = {
+      players,
+      lockedPairs,
+      rounds,
+      courtCount,
+      discriminationMode,
+      discriminatedIds,
+      allowDiscriminationMixups,
+      departedPlayerNames,
+    };
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/sessions/current", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId,
+            title: sessionTitle,
+            state: statePayload,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.session?.id) setSessionId(data.session.id);
+          if (data.session?.shareToken) {
+            setSessionShareToken(data.session.shareToken);
+          }
+          if (organization) {
+            refreshOrgData();
+          }
+        }
+      } catch (err) {
+        console.error("Failed to sync session to database:", err);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
   }, [
     players,
     lockedPairs,
@@ -241,7 +393,13 @@ export default function PickleballQueueGenerator() {
     discriminationMode,
     discriminatedIds,
     allowDiscriminationMixups,
+    departedPlayerNames,
     mounted,
+    capabilities.dbConfigured,
+    sessionId,
+    sessionTitle,
+    organization,
+    refreshOrgData,
   ]);
 
   // Get dynamic player statistics (computed on-the-fly from the current generated rounds)
@@ -356,16 +514,26 @@ export default function PickleballQueueGenerator() {
     return false; // Together!
   };
 
-  // Helper to resolve player name by ID safely
+  // Helper to resolve player name by ID safely (checking active players, org members, and departed names)
   const getPlayerName = (id: string) => {
     const player = players.find((p) => p.id === id);
-    return player ? player.name : "Unknown Player";
+    if (player) return player.name;
+    const orgMember = orgStandings.find((m) => m.id === id);
+    if (orgMember) return orgMember.name;
+    if (departedPlayerNames[id]) return departedPlayerNames[id];
+    return "Unknown Player";
+  };
+
+  const isPlayerDeparted = (id: string) => {
+    return (
+      !players.some((p) => p.id === id) && Boolean(departedPlayerNames[id])
+    );
   };
 
   // ==========================================
-  // PLAYER ACTIONS
+  // PLAYER & ORGANIZATION ACTIONS
   // ==========================================
-  const handleAddPlayers = (e?: React.FormEvent) => {
+  const handleAddPlayers = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
 
     const trimmedInput = playerInput.trim();
@@ -379,13 +547,35 @@ export default function PickleballQueueGenerator() {
 
     if (newNames.length === 0) return;
 
-    // Check for duplicates
+    // Check for duplicates in active session roster
     const existingNamesLower = players.map((p) => p.name.toLowerCase());
-    const validNewPlayers: Player[] = [];
+    const uniqueRequestedNames: string[] = [];
     const duplicates: string[] = [];
 
+    newNames.forEach((name) => {
+      if (
+        existingNamesLower.includes(name.toLowerCase()) ||
+        uniqueRequestedNames.some(
+          (vn) => vn.toLowerCase() === name.toLowerCase(),
+        )
+      ) {
+        duplicates.push(name);
+      } else {
+        uniqueRequestedNames.push(name);
+      }
+    });
+
+    if (uniqueRequestedNames.length === 0) {
+      if (duplicates.length > 0) {
+        showToastNotification(
+          `Skipped duplicates: ${duplicates.join(", ")}`,
+          "info",
+        );
+      }
+      return;
+    }
+
     // Compute baseline virtual play count for late arrivals so they enter fairly
-    // at the current rotation pace without hogging consecutive catch-up games
     let lateArrivalBaseline = 0;
     if (rounds.length > 0 && players.length > 0) {
       const actualPlayedCounts = new Map<string, number>();
@@ -416,22 +606,42 @@ export default function PickleballQueueGenerator() {
       lateArrivalBaseline = Math.min(...effectiveCounts);
     }
 
-    newNames.forEach((name) => {
-      if (
-        existingNamesLower.includes(name.toLowerCase()) ||
-        validNewPlayers.some(
-          (vp) => vp.name.toLowerCase() === name.toLowerCase(),
-        )
-      ) {
-        duplicates.push(name);
-      } else {
-        validNewPlayers.push({
-          id: `player_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-          name,
-          baselinePlayed: lateArrivalBaseline,
+    let validNewPlayers: SessionPlayer[] = [];
+
+    // When signed into an Organization, persist/match members in the Org Roster first
+    if (organization && capabilities.dbConfigured) {
+      try {
+        const res = await fetch("/api/org/players", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ names: uniqueRequestedNames }),
         });
+        if (res.ok) {
+          const data = await res.json();
+          const allOrgMembers: OrgPlayerProfile[] = [
+            ...(data.existing || []),
+            ...(data.created || []),
+          ];
+          validNewPlayers = allOrgMembers.map((m) => ({
+            id: m.id,
+            name: m.name,
+            baselinePlayed: lateArrivalBaseline,
+            orgPlayerId: m.id,
+          }));
+          refreshOrgData();
+        }
+      } catch (err) {
+        console.error("Failed to create org members:", err);
       }
-    });
+    }
+
+    if (validNewPlayers.length === 0) {
+      validNewPlayers = uniqueRequestedNames.map((name) => ({
+        id: `player_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+        name,
+        baselinePlayed: lateArrivalBaseline,
+      }));
+    }
 
     if (validNewPlayers.length > 0) {
       const updatedPlayers = [...players, ...validNewPlayers];
@@ -455,16 +665,36 @@ export default function PickleballQueueGenerator() {
           "info",
         );
       } else if (rounds.length > 0) {
-        // Place late-arriving players onto the current round's bench immediately
-        const newIds = validNewPlayers.map((p) => p.id);
+        // Place late-arriving players into any open 1v1/2v1 court slots first, then bench
+        const remainingIds = validNewPlayers.map((p) => p.id);
         setRounds((prev) => {
           if (prev.length === 0) return prev;
-          const updated = [...prev];
+          const updated = prev.map((r) => ({
+            ...r,
+            courts: r.courts.map((c) => ({
+              ...c,
+              teamA: [...c.teamA],
+              teamB: [...c.teamB],
+            })),
+            sittingOut: [...r.sittingOut],
+          }));
           const lastIdx = updated.length - 1;
-          updated[lastIdx] = {
-            ...updated[lastIdx],
-            sittingOut: [...updated[lastIdx].sittingOut, ...newIds],
-          };
+          const currentRound = updated[lastIdx];
+
+          for (const court of currentRound.courts) {
+            if (court.winner !== undefined) continue;
+            while (court.teamA.length < 2 && remainingIds.length > 0) {
+              court.teamA.push(remainingIds.shift()!);
+            }
+            while (court.teamB.length < 2 && remainingIds.length > 0) {
+              court.teamB.push(remainingIds.shift()!);
+            }
+          }
+
+          currentRound.sittingOut = [
+            ...currentRound.sittingOut,
+            ...remainingIds,
+          ];
           return updated;
         });
       }
@@ -479,68 +709,60 @@ export default function PickleballQueueGenerator() {
   };
 
   const handleRemovePlayer = (id: string) => {
-    const playerToRemove = players.find((p) => p.id === id);
-    if (!playerToRemove) return;
+    const result = removePlayerNonDestructively({
+      playerId: id,
+      players,
+      rounds,
+      lockedPairs,
+      courtCount,
+      discriminationMode,
+      discriminatedIds,
+      departedPlayerNames,
+    });
 
-    const remainingPlayersCount = players.length - 1;
-    const maxPossibleCourts = Math.max(
-      1,
-      Math.floor(remainingPlayersCount / 4),
-    );
-    if (courtCount > maxPossibleCourts) {
-      setCourtCount(maxPossibleCourts);
-    }
-
-    // Remove from players list (and reset late-arrival baselines if rounds will be cleared)
-    setPlayers((prev) =>
-      prev
-        .filter((p) => p.id !== id)
-        .map((p) => (rounds.length > 0 ? { ...p, baselinePlayed: 0 } : p)),
-    );
-
-    // Remove from locked pairs
-    setLockedPairs((prev) => prev.filter((pair) => !pair.includes(id)));
-
-    // Remove from selected lock candidates
+    setPlayers(result.nextPlayers);
+    setRounds(result.nextRounds);
+    setLockedPairs(result.nextLockedPairs);
     setSelectedForLock((prev) => prev.filter((sid) => sid !== id));
+    setDiscriminatedIds(result.nextDiscriminatedIds);
+    setCourtCount(result.nextCourtCount);
+    setDepartedPlayerNames(result.nextDepartedPlayerNames);
+    setSelectedSwapSlot(null);
 
-    // Remove from discrimination mode selection
-    setDiscriminatedIds((prev) => prev.filter((did) => did !== id));
-
-    // Clear and rebuild rounds without this player to avoid orphan references
-    // Or we can filter them out. Let's filter from rounds if rounds exist, or clear rounds.
-    // It is safer to clear rounds when player count drops below 4 or when a player is removed,
-    // or we can dynamically clean rounds. Let's clean the rounds by removing any matches containing them,
-    // or benching them, or simply resetting rounds since lineup changes fundamentally alter rotation structure.
-    if (remainingPlayersCount < 4) {
+    if (result.nextPlayers.length < 2 && result.nextRounds.length === 0) {
       setActiveMobileTab("players");
     }
 
-    if (rounds.length > 0) {
-      if (remainingPlayersCount < 4) {
-        setRounds([]);
-        showToastNotification(
-          `Removed "${playerToRemove.name}". Rounds cleared (fewer than 4 players remaining).`,
-          "info",
-        );
-      } else {
-        // Just clear rounds and let them regenerate to ensure fairness consistency
-        setRounds([]);
-        showToastNotification(
-          `Removed "${playerToRemove.name}". Matches cleared; please generate fresh rounds.`,
-          "info",
-        );
-      }
-    } else {
-      showToastNotification(`Removed "${playerToRemove.name}"`, "success");
-    }
+    showToastNotification(result.toastMessage, result.toastType);
   };
 
-  const handleResetAll = () => {
+  const handleResetAll = async () => {
+    if (capabilities.dbConfigured) {
+      try {
+        const res = await fetch("/api/sessions/new", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          skipNextDbSaveRef.current = true;
+          setSessionId(data.session.id);
+          setSessionShareToken(data.session.shareToken);
+          setSessionTitle(data.session.title);
+          applyQueueState(data.session.state);
+          if (organization) refreshOrgData();
+        }
+      } catch (err) {
+        console.error("Failed to archive/start new session:", err);
+      }
+    }
+
     setPlayers([]);
     setLockedPairs([]);
     setRounds([]);
     setCourtCount(1);
+    setDepartedPlayerNames({});
     setSelectedForLock([]);
     setDiscriminationMode(false);
     setDiscriminatedIds([]);
@@ -552,9 +774,208 @@ export default function PickleballQueueGenerator() {
     setActiveMobileTab("players");
     setShowConfirmReset(false);
     showToastNotification(
-      "All players, rounds, and locked pairs have been cleared.",
+      organization
+        ? "Started a new queue session! Organization standings & history preserved."
+        : "All players, rounds, and locked pairs have been cleared.",
       "info",
     );
+  };
+
+  const handleOrgAuthenticated = async (org: OrgSummary) => {
+    setOrganization(org);
+    setAppView("queue");
+    await loadCurrentDbSession();
+    await refreshOrgData();
+    showToastNotification(`Signed in to ${org.name}!`, "success");
+  };
+
+  const handleOrgLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setOrganization(null);
+    setOrgStandings([]);
+    setOrgHallOfFame(null);
+    setOrgSessions([]);
+    setAppView("queue");
+    await loadCurrentDbSession();
+    showToastNotification("Signed out of Organization.", "info");
+  };
+
+  const handleAddOrgPlayersFromHub = async (namesInput: string) => {
+    const names = namesInput
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (names.length === 0) return;
+
+    const res = await fetch("/api/org/players", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ names }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToastNotification(data.error || "Failed to add members.", "error");
+      return;
+    }
+    await refreshOrgData();
+    showToastNotification(
+      `Added ${data.created?.length ?? 0} member(s) to ${organization?.name || "Organization"}.`,
+      "success",
+    );
+  };
+
+  const handleRenameOrgPlayer = async (playerId: string, name: string) => {
+    const res = await fetch(`/api/org/players/${playerId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) {
+      showToastNotification("Failed to rename member.", "error");
+      return;
+    }
+    setPlayers((prev) =>
+      prev.map((p) =>
+        p.orgPlayerId === playerId || p.id === playerId ? { ...p, name } : p,
+      ),
+    );
+    await refreshOrgData();
+    showToastNotification(`Renamed member to "${name}".`, "success");
+  };
+
+  const handleDeleteOrgPlayer = async (playerId: string) => {
+    const res = await fetch(`/api/org/players/${playerId}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      showToastNotification("Failed to delete member.", "error");
+      return;
+    }
+    if (players.some((p) => p.id === playerId || p.orgPlayerId === playerId)) {
+      const target = players.find(
+        (p) => p.id === playerId || p.orgPlayerId === playerId,
+      );
+      if (target) handleRemovePlayer(target.id);
+    }
+    await refreshOrgData();
+    showToastNotification("Removed member from Organization.", "info");
+  };
+
+  const handleUploadPlayerAvatar = async (playerId: string, file: File) => {
+    setGeneratingAvatarIds((prev) => ({ ...prev, [playerId]: true }));
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/org/players/${playerId}/avatar`, {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToastNotification(
+          data.error || "Failed to generate cartoon avatar.",
+          "error",
+        );
+        return;
+      }
+      await refreshOrgData();
+      showToastNotification(
+        `Generated cartoony player card for ${data.player.name}!`,
+        "success",
+      );
+    } catch {
+      showToastNotification("Failed to upload & cartoonize image.", "error");
+    } finally {
+      setGeneratingAvatarIds((prev) => ({ ...prev, [playerId]: false }));
+    }
+  };
+
+  const checkInOrgMembers = (membersToCheckIn: OrgPlayerProfile[]) => {
+    const existingOrgIds = new Set(
+      players.map((p) => p.orgPlayerId || p.id),
+    );
+    const fresh = membersToCheckIn.filter((m) => !existingOrgIds.has(m.id));
+    if (fresh.length === 0) return;
+
+    let lateBaseline = 0;
+    if (rounds.length > 0 && players.length > 0) {
+      const counts = players.map((p) => p.baselinePlayed ?? 0);
+      lateBaseline = Math.min(...counts);
+    }
+
+    const newSessionPlayers: SessionPlayer[] = fresh.map((m) => ({
+      id: m.id,
+      name: m.name,
+      baselinePlayed: lateBaseline,
+      orgPlayerId: m.id,
+    }));
+
+    const updatedPlayers = [...players, ...newSessionPlayers];
+    setPlayers(updatedPlayers);
+
+    if (updatedPlayers.length >= 4 && rounds.length === 0) {
+      generateMoreRounds(1, updatedPlayers, []);
+    } else if (rounds.length > 0) {
+      const remainingIds = newSessionPlayers.map((p) => p.id);
+      setRounds((prev) => {
+        if (prev.length === 0) return prev;
+        const updated = prev.map((r) => ({
+          ...r,
+          courts: r.courts.map((c) => ({
+            ...c,
+            teamA: [...c.teamA],
+            teamB: [...c.teamB],
+          })),
+          sittingOut: [...r.sittingOut],
+        }));
+        const currentRound = updated[updated.length - 1];
+        for (const court of currentRound.courts) {
+          if (court.winner !== undefined) continue;
+          while (court.teamA.length < 2 && remainingIds.length > 0) {
+            court.teamA.push(remainingIds.shift()!);
+          }
+          while (court.teamB.length < 2 && remainingIds.length > 0) {
+            court.teamB.push(remainingIds.shift()!);
+          }
+        }
+        currentRound.sittingOut = [...currentRound.sittingOut, ...remainingIds];
+        return updated;
+      });
+    }
+
+    showToastNotification(
+      `Checked in ${fresh.length} member(s) into active session.`,
+      "success",
+    );
+  };
+
+  const handleToggleCheckIn = (member: OrgPlayerProfile) => {
+    const existing = players.find(
+      (p) => p.orgPlayerId === member.id || p.id === member.id,
+    );
+    if (existing) {
+      handleRemovePlayer(existing.id);
+    } else {
+      checkInOrgMembers([member]);
+    }
+  };
+
+  const handleUpdateOrgSettings = async (updates: {
+    name?: string;
+    publicShareEnabled?: boolean;
+  }) => {
+    const res = await fetch("/api/org", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) {
+      showToastNotification("Failed to update organization settings.", "error");
+      return;
+    }
+    const data = await res.json();
+    setOrganization(data.organization);
+    showToastNotification("Organization settings updated.", "success");
   };
 
   // ==========================================
@@ -732,876 +1153,6 @@ export default function PickleballQueueGenerator() {
     );
   };
 
-  // Core multi-court matchmaking builder: selects 4*K players from availablePlayers,
-  // splits them into K homogeneous courts (Winners vs Losers / Discrimination Mode pods),
-  // and forms balanced 2v2 teams on each court.
-  const buildCourtsFromPool = (
-    availablePlayers: Player[],
-    courtsToFillIds: number[],
-    historyRounds: Round[],
-    allPlayers: Player[],
-    roundIdForStarted: number,
-    activeDiscriminationMode: boolean,
-    activeDiscriminatedIds: string[],
-    activeAllowMixups: boolean,
-  ): {
-    generatedCourts: CourtMatchup[];
-    remainingSittingOutIds: string[];
-  } => {
-    const numCourts = Math.min(
-      courtsToFillIds.length,
-      Math.floor(availablePlayers.length / 4),
-    );
-    if (numCourts <= 0) {
-      return {
-        generatedCourts: [],
-        remainingSittingOutIds: availablePlayers.map((p) => p.id),
-      };
-    }
-
-    const targetCourtIds = courtsToFillIds.slice(0, numCourts);
-    const activeSpots = numCourts * 4;
-    const getPairKey = (idA: string, idB: string) =>
-      idA < idB ? `${idA}|${idB}` : `${idB}|${idA}`;
-
-    // 1. Calculate running stats, recent W/L status, fatigue streaks, and partner history
-    const playerStatsMap = new Map<
-      string,
-      {
-        actualPlayed: number;
-        effectivePlayed: number;
-        satOut: number;
-        lastOutcome: "W" | "L" | "U";
-        lastPartnerId: string | null;
-        consecutivePlayed: number;
-        consecutiveSatOut: number;
-        waitScore: number;
-      }
-    >();
-    const partnerCounts = new Map<string, number>();
-    const opponentCounts = new Map<string, number>();
-
-    allPlayers.forEach((p) => {
-      playerStatsMap.set(p.id, {
-        actualPlayed: 0,
-        effectivePlayed: p.baselinePlayed ?? 0,
-        satOut: 0,
-        lastOutcome: "U",
-        lastPartnerId: null,
-        consecutivePlayed: 0,
-        consecutiveSatOut: 0,
-        waitScore: 0,
-      });
-    });
-
-    historyRounds.forEach((round) => {
-      round.courts.forEach((court) => {
-        const [a0, a1] = court.teamA;
-        const [b0, b1] = court.teamB;
-
-        const pairKeyA = getPairKey(a0, a1);
-        const pairKeyB = getPairKey(b0, b1);
-        partnerCounts.set(pairKeyA, (partnerCounts.get(pairKeyA) || 0) + 1);
-        partnerCounts.set(pairKeyB, (partnerCounts.get(pairKeyB) || 0) + 1);
-
-        [
-          [a0, b0],
-          [a0, b1],
-          [a1, b0],
-          [a1, b1],
-        ].forEach(([pX, pY]) => {
-          const oppKey = getPairKey(pX, pY);
-          opponentCounts.set(oppKey, (opponentCounts.get(oppKey) || 0) + 1);
-        });
-
-        court.teamA.forEach((id) => {
-          const stats = playerStatsMap.get(id);
-          if (stats) {
-            stats.actualPlayed++;
-            stats.lastPartnerId = id === a0 ? a1 : a0;
-            if (court.winner === "teamA") stats.lastOutcome = "W";
-            else if (court.winner === "teamB") stats.lastOutcome = "L";
-          }
-        });
-
-        court.teamB.forEach((id) => {
-          const stats = playerStatsMap.get(id);
-          if (stats) {
-            stats.actualPlayed++;
-            stats.lastPartnerId = id === b0 ? b1 : b0;
-            if (court.winner === "teamB") stats.lastOutcome = "W";
-            else if (court.winner === "teamA") stats.lastOutcome = "L";
-          }
-        });
-      });
-
-      round.sittingOut.forEach((id) => {
-        const stats = playerStatsMap.get(id);
-        if (stats) stats.satOut++;
-      });
-    });
-
-    // Compute effective play counts and backwards consecutive play / rest streaks
-    allPlayers.forEach((p) => {
-      const stats = playerStatsMap.get(p.id);
-      if (!stats) return;
-
-      stats.effectivePlayed = (p.baselinePlayed ?? 0) + stats.actualPlayed;
-
-      let consecutivePlayed = 0;
-      for (let i = historyRounds.length - 1; i >= 0; i--) {
-        const rd = historyRounds[i];
-        const playedInRound = rd.courts.some(
-          (c) => c.teamA.includes(p.id) || c.teamB.includes(p.id),
-        );
-        const satOutInRound = rd.sittingOut.includes(p.id);
-        if (playedInRound) {
-          consecutivePlayed++;
-        } else if (satOutInRound) {
-          break;
-        }
-      }
-
-      let consecutiveSatOut = 0;
-      for (let i = historyRounds.length - 1; i >= 0; i--) {
-        const rd = historyRounds[i];
-        const playedInRound = rd.courts.some(
-          (c) => c.teamA.includes(p.id) || c.teamB.includes(p.id),
-        );
-        if (playedInRound) break;
-        if (rd.sittingOut.includes(p.id)) {
-          consecutiveSatOut++;
-        }
-      }
-
-      stats.consecutivePlayed = consecutivePlayed;
-      stats.consecutiveSatOut = consecutiveSatOut;
-      stats.waitScore =
-        stats.actualPlayed === 0 ? historyRounds.length + 1 : consecutiveSatOut;
-    });
-
-    // 2. Prepare entities from availablePlayers (locked pairs are size-2 units, solo players are size-1 units)
-    const activeLockedPairs = lockedPairs.filter(
-      ([idA, idB]) =>
-        availablePlayers.some((p) => p.id === idA) &&
-        availablePlayers.some((p) => p.id === idB),
-    );
-    const lockedIds = new Set(activeLockedPairs.flat());
-
-    type EntityUnit = {
-      id: string;
-      players: Player[];
-      size: number;
-    };
-
-    const entities: EntityUnit[] = [];
-
-    activeLockedPairs.forEach(([idA, idB]) => {
-      const pA = availablePlayers.find((p) => p.id === idA)!;
-      const pB = availablePlayers.find((p) => p.id === idB)!;
-      entities.push({
-        id: `lock_${idA}_${idB}`,
-        players: [pA, pB],
-        size: 2,
-      });
-    });
-
-    availablePlayers.forEach((p) => {
-      if (!lockedIds.has(p.id)) {
-        entities.push({
-          id: `player_${p.id}`,
-          players: [p],
-          size: 1,
-        });
-      }
-    });
-
-    // Sort entities by play priority so subset enumeration visits high-priority combinations first
-    entities.sort((entA, entB) => {
-      const avgPlayedA =
-        entA.players.reduce(
-          (acc, p) => acc + (playerStatsMap.get(p.id)?.effectivePlayed ?? 0),
-          0,
-        ) / entA.size;
-      const avgPlayedB =
-        entB.players.reduce(
-          (acc, p) => acc + (playerStatsMap.get(p.id)?.effectivePlayed ?? 0),
-          0,
-        ) / entB.size;
-      if (avgPlayedA !== avgPlayedB) return avgPlayedA - avgPlayedB;
-      const maxStreakA = Math.max(
-        ...entA.players.map(
-          (p) => playerStatsMap.get(p.id)?.consecutivePlayed ?? 0,
-        ),
-      );
-      const maxStreakB = Math.max(
-        ...entB.players.map(
-          (p) => playerStatsMap.get(p.id)?.consecutivePlayed ?? 0,
-        ),
-      );
-      return maxStreakA - maxStreakB;
-    });
-
-    // 3. Select activeSpots (4 * numCourts) players from availablePlayers
-    const P = availablePlayers.length;
-    const benchAfter = P - activeSpots;
-
-    const validCourtSubsets: EntityUnit[][] = [];
-    const MAX_SUBSETS = 4000;
-
-    function findCourtSubsets(
-      currentIdx: number,
-      currentSum: number,
-      currentSet: EntityUnit[],
-    ) {
-      if (validCourtSubsets.length >= MAX_SUBSETS) return;
-      if (currentSum === activeSpots) {
-        validCourtSubsets.push([...currentSet]);
-        return;
-      }
-      if (currentSum > activeSpots || currentIdx >= entities.length) return;
-
-      const ent = entities[currentIdx];
-      if (currentSum + ent.size <= activeSpots) {
-        currentSet.push(ent);
-        findCourtSubsets(currentIdx + 1, currentSum + ent.size, currentSet);
-        currentSet.pop();
-      }
-
-      findCourtSubsets(currentIdx + 1, currentSum, currentSet);
-    }
-
-    findCourtSubsets(0, 0, []);
-
-    // Streak cap based on available pool size vs active spots:
-    // For 1 court (4 spots): P >= 9 -> 1, P >= 6 -> 2, P === 5 -> 4, P <= 4 -> Infinity
-    const streakCap =
-      benchAfter > activeSpots
-        ? 1
-        : benchAfter >= activeSpots / 2
-          ? 2
-          : benchAfter >= 1
-            ? 4
-            : Number.POSITIVE_INFINITY;
-
-    const getSingleCourtPoolScore = (
-      wCount: number,
-      lCount: number,
-      uCount: number,
-    ) => {
-      if (allPlayers.length <= 4) return 0;
-      if (wCount === 4 || lCount === 4) return 60; // Pure All-Winners or All-Losers court
-      if (uCount === 4) return 55; // 4 unplayed players
-      if ((wCount === 3 && uCount === 1) || (lCount === 3 && uCount === 1))
-        return 50;
-      if ((wCount === 2 && uCount === 2) || (lCount === 2 && uCount === 2))
-        return 45;
-      if ((wCount === 1 && uCount === 3) || (lCount === 1 && uCount === 3))
-        return 40;
-      if ((wCount === 3 && lCount === 1) || (lCount === 3 && wCount === 1))
-        return 30;
-      if (wCount >= 1 && lCount >= 1 && uCount >= 1)
-        return 20 + Math.max(wCount, lCount);
-      return 10; // 2 Winners + 2 Losers mixed court
-    };
-
-    const getMultiCourtPoolScore = (
-      wCount: number,
-      lCount: number,
-      uCount: number,
-    ) => {
-      if (numCourts === 1) {
-        return getSingleCourtPoolScore(wCount, lCount, uCount);
-      }
-      // Greedily pack homogeneous 4-player courts from W, L, U and sum their scores
-      let remW = wCount;
-      let remL = lCount;
-      let remU = uCount;
-      let totalScore = 0;
-      let courtsPacked = 0;
-
-      while (remW >= 4 && courtsPacked < numCourts) {
-        totalScore += 60;
-        remW -= 4;
-        courtsPacked++;
-      }
-      while (remL >= 4 && courtsPacked < numCourts) {
-        totalScore += 60;
-        remL -= 4;
-        courtsPacked++;
-      }
-      while (remU >= 4 && courtsPacked < numCourts) {
-        totalScore += 55;
-        remU -= 4;
-        courtsPacked++;
-      }
-
-      while (courtsPacked < numCourts) {
-        const takeW = Math.min(4, remW);
-        remW -= takeW;
-        const takeU = Math.min(4 - takeW, remU);
-        remU -= takeU;
-        const takeL = Math.min(4 - takeW - takeU, remL);
-        remL -= takeL;
-        totalScore += getSingleCourtPoolScore(takeW, takeL, takeU);
-        courtsPacked++;
-      }
-
-      return totalScore;
-    };
-
-    // Discrimination Mode pod grouping parameters
-    const activeDiscriminatedSet = new Set(
-      activeDiscriminationMode
-        ? allPlayers
-            .filter((p) => activeDiscriminatedIds.includes(p.id))
-            .map((p) => p.id)
-        : [],
-    );
-    const availTagged = availablePlayers.filter((p) =>
-      activeDiscriminatedSet.has(p.id),
-    ).length;
-    const availUntagged = P - availTagged;
-    const taggedStreakCap =
-      availTagged >= 9
-        ? 1
-        : availTagged >= 6
-          ? 2
-          : availTagged === 5
-            ? 4
-            : Number.POSITIVE_INFINITY;
-    const untaggedStreakCap =
-      availUntagged >= 9
-        ? 1
-        : availUntagged >= 6
-          ? 2
-          : availUntagged === 5
-            ? 4
-            : Number.POSITIVE_INFINITY;
-    const isDiscriminationActive =
-      activeDiscriminationMode && availTagged > 0 && availUntagged > 0;
-    const targetTaggedOnCourt = Math.min(activeSpots, availTagged);
-    const targetUntaggedOnCourt = Math.min(activeSpots, availUntagged);
-
-    let chosenSubsetEntities: EntityUnit[] = [];
-    let chosenCourtPlayers: Player[] = [];
-
-    if (validCourtSubsets.length > 0) {
-      const scoredSubsets = validCourtSubsets.map((subset) => {
-        const courtPlayers = subset.flatMap((ent) => ent.players);
-        let streakViolations = 0;
-        let sumEffectivePlayed = 0;
-        let maxEffectivePlayed = 0;
-        let wCount = 0;
-        let lCount = 0;
-        let uCount = 0;
-        let activeConsecutiveCount = 0;
-        let maxConsecutiveStreak = 0;
-        let totalWaitScore = 0;
-        let taggedCount = 0;
-
-        courtPlayers.forEach((p) => {
-          const isTaggedPlayer = activeDiscriminatedSet.has(p.id);
-          if (isTaggedPlayer) taggedCount++;
-
-          const playerEffectiveCap =
-            isDiscriminationActive && !activeAllowMixups
-              ? isTaggedPlayer
-                ? taggedStreakCap
-                : untaggedStreakCap
-              : streakCap;
-
-          const s = playerStatsMap.get(p.id)!;
-          if (s.consecutivePlayed >= playerEffectiveCap) streakViolations++;
-          sumEffectivePlayed += s.effectivePlayed;
-          if (s.effectivePlayed > maxEffectivePlayed) {
-            maxEffectivePlayed = s.effectivePlayed;
-          }
-          if (s.lastOutcome === "W") wCount++;
-          else if (s.lastOutcome === "L") lCount++;
-          else uCount++;
-          if (s.consecutivePlayed >= 1) activeConsecutiveCount++;
-          if (s.consecutivePlayed > maxConsecutiveStreak) {
-            maxConsecutiveStreak = s.consecutivePlayed;
-          }
-          totalWaitScore += s.waitScore;
-        });
-
-        const untaggedCount = courtPlayers.length - taggedCount;
-        let discriminationViolations = 0;
-        if (isDiscriminationActive) {
-          if (numCourts === 1) {
-            discriminationViolations = Math.min(
-              targetTaggedOnCourt - taggedCount,
-              targetUntaggedOnCourt - untaggedCount,
-            );
-          } else {
-            // For multiple courts, multiples of 4 form pure pod courts (0 violations).
-            // Remainder on the mixed court is penalized unless all available members of a pod are already included.
-            const remT = taggedCount % 4;
-            const remU = untaggedCount % 4;
-            if (remT === 0) {
-              discriminationViolations = 0;
-            } else if (
-              taggedCount === availTagged ||
-              untaggedCount === availUntagged
-            ) {
-              discriminationViolations = 0;
-            } else {
-              discriminationViolations = Math.min(remT, remU);
-            }
-          }
-        }
-
-        const hasTaggedGroup =
-          isDiscriminationActive &&
-          (taggedCount === targetTaggedOnCourt ||
-            (numCourts > 1 && taggedCount >= 4 && taggedCount % 4 === 0))
-            ? 1
-            : 0;
-
-        const poolScore = getMultiCourtPoolScore(wCount, lCount, uCount);
-        const rand = Math.random();
-
-        return {
-          subset,
-          courtPlayers,
-          discriminationViolations,
-          hasTaggedGroup,
-          streakViolations,
-          sumEffectivePlayed,
-          maxEffectivePlayed,
-          poolScore,
-          activeConsecutiveCount,
-          maxConsecutiveStreak,
-          totalWaitScore,
-          rand,
-        };
-      });
-
-      scoredSubsets.sort((a, b) => {
-        if (activeAllowMixups) {
-          if (a.streakViolations !== b.streakViolations) {
-            return a.streakViolations - b.streakViolations;
-          }
-          if (a.sumEffectivePlayed !== b.sumEffectivePlayed) {
-            return a.sumEffectivePlayed - b.sumEffectivePlayed;
-          }
-          if (a.maxEffectivePlayed !== b.maxEffectivePlayed) {
-            return a.maxEffectivePlayed - b.maxEffectivePlayed;
-          }
-          if (a.discriminationViolations !== b.discriminationViolations) {
-            return a.discriminationViolations - b.discriminationViolations;
-          }
-        } else {
-          if (a.discriminationViolations !== b.discriminationViolations) {
-            return a.discriminationViolations - b.discriminationViolations;
-          }
-          if (a.streakViolations !== b.streakViolations) {
-            return a.streakViolations - b.streakViolations;
-          }
-          if (a.sumEffectivePlayed !== b.sumEffectivePlayed) {
-            return a.sumEffectivePlayed - b.sumEffectivePlayed;
-          }
-          if (a.maxEffectivePlayed !== b.maxEffectivePlayed) {
-            return a.maxEffectivePlayed - b.maxEffectivePlayed;
-          }
-        }
-        if (b.poolScore !== a.poolScore) {
-          return b.poolScore - a.poolScore;
-        }
-        if (a.activeConsecutiveCount !== b.activeConsecutiveCount) {
-          return a.activeConsecutiveCount - b.activeConsecutiveCount;
-        }
-        if (a.maxConsecutiveStreak !== b.maxConsecutiveStreak) {
-          return a.maxConsecutiveStreak - b.maxConsecutiveStreak;
-        }
-        if (b.totalWaitScore !== a.totalWaitScore) {
-          return b.totalWaitScore - a.totalWaitScore;
-        }
-        if (b.hasTaggedGroup !== a.hasTaggedGroup) {
-          return b.hasTaggedGroup - a.hasTaggedGroup;
-        }
-        return b.rand - a.rand;
-      });
-
-      chosenSubsetEntities = scoredSubsets[0].subset;
-      chosenCourtPlayers = scoredSubsets[0].courtPlayers;
-    } else {
-      chosenCourtPlayers = [...availablePlayers]
-        .sort((a, b) => {
-          const sA = playerStatsMap.get(a.id)!;
-          const sB = playerStatsMap.get(b.id)!;
-          if (sA.effectivePlayed !== sB.effectivePlayed) {
-            return sA.effectivePlayed - sB.effectivePlayed;
-          }
-          return sA.consecutivePlayed - sB.consecutivePlayed;
-        })
-        .slice(0, activeSpots);
-      chosenSubsetEntities = chosenCourtPlayers.map((p) => ({
-        id: `player_${p.id}`,
-        players: [p],
-        size: 1,
-      }));
-    }
-
-    const activePlayerIdSet = new Set(chosenCourtPlayers.map((p) => p.id));
-    const remainingSittingOutIds = availablePlayers
-      .filter((p) => !activePlayerIdSet.has(p.id))
-      .map((p) => p.id);
-
-    // 4. Split the chosen entities into `numCourts` individual 4-player court groups
-    // while keeping locked pairs together, separating Discrimination Mode pods,
-    // and grouping Winners onto one court and Losers onto another court.
-    const scoreFourPlayerGroup = (groupPlayers: Player[]) => {
-      let taggedInCourt = 0;
-      let wInCourt = 0;
-      let lInCourt = 0;
-      let uInCourt = 0;
-      let repeatInteractions = 0;
-
-      for (let i = 0; i < groupPlayers.length; i++) {
-        const p = groupPlayers[i];
-        if (activeDiscriminatedSet.has(p.id)) taggedInCourt++;
-        const outcome = playerStatsMap.get(p.id)?.lastOutcome;
-        if (outcome === "W") wInCourt++;
-        else if (outcome === "L") lInCourt++;
-        else uInCourt++;
-
-        for (let j = i + 1; j < groupPlayers.length; j++) {
-          const key = getPairKey(p.id, groupPlayers[j].id);
-          repeatInteractions +=
-            (partnerCounts.get(key) || 0) * 2 + (opponentCounts.get(key) || 0);
-        }
-      }
-
-      const discrimViolations = isDiscriminationActive
-        ? Math.min(taggedInCourt, 4 - taggedInCourt)
-        : 0;
-      const poolScore = getSingleCourtPoolScore(wInCourt, lInCourt, uInCourt);
-
-      return {
-        discrimViolations,
-        poolScore,
-        repeatInteractions,
-        wInCourt,
-        lInCourt,
-        taggedInCourt,
-      };
-    };
-
-    const splitEntitiesIntoCourts = (
-      poolEntities: EntityUnit[],
-      courtsNeeded: number,
-    ): Player[][] => {
-      if (courtsNeeded <= 1) {
-        return [poolEntities.flatMap((e) => e.players)];
-      }
-
-      // Enumerate all ways to form the next 4-player court that includes poolEntities[0]
-      // (fixing poolEntities[0] avoids evaluating symmetric court permutations)
-      const firstEnt = poolEntities[0];
-      const restEntities = poolEntities.slice(1);
-      const candidateFirstCourts: Array<{
-        pickedIndices: number[];
-        courtPlayers: Player[];
-      }> = [];
-
-      const findFourSum = (
-        idx: number,
-        currentSize: number,
-        picked: number[],
-      ) => {
-        if (currentSize === 4) {
-          const courtPlayers = [
-            ...firstEnt.players,
-            ...picked.flatMap((i) => restEntities[i].players),
-          ];
-          candidateFirstCourts.push({
-            pickedIndices: [...picked],
-            courtPlayers,
-          });
-          return;
-        }
-        if (currentSize > 4 || idx >= restEntities.length) return;
-
-        if (currentSize + restEntities[idx].size <= 4) {
-          picked.push(idx);
-          findFourSum(idx + 1, currentSize + restEntities[idx].size, picked);
-          picked.pop();
-        }
-        findFourSum(idx + 1, currentSize, picked);
-      };
-
-      findFourSum(0, firstEnt.size, []);
-
-      if (candidateFirstCourts.length === 0) {
-        // Fallback slice into chunks of 4 players
-        const flat = poolEntities.flatMap((e) => e.players);
-        const chunks: Player[][] = [];
-        for (let i = 0; i < courtsNeeded; i++) {
-          chunks.push(flat.slice(i * 4, (i + 1) * 4));
-        }
-        return chunks;
-      }
-
-      if (courtsNeeded === 2) {
-        // Evaluate exact 2-court split (at most 35 candidates)
-        let bestSplit: Player[][] = [];
-        let bestDiscrim = Number.POSITIVE_INFINITY;
-        let bestPool = Number.NEGATIVE_INFINITY;
-        let bestRepeats = Number.POSITIVE_INFINITY;
-        let bestRand = -1;
-
-        candidateFirstCourts.forEach(({ pickedIndices, courtPlayers: c1 }) => {
-          const pickedSet = new Set(pickedIndices);
-          const c2 = restEntities
-            .filter((_, idx) => !pickedSet.has(idx))
-            .flatMap((e) => e.players);
-
-          const s1 = scoreFourPlayerGroup(c1);
-          const s2 = scoreFourPlayerGroup(c2);
-
-          const totalDiscrim = s1.discrimViolations + s2.discrimViolations;
-          const totalPool = s1.poolScore + s2.poolScore;
-          const totalRepeats = s1.repeatInteractions + s2.repeatInteractions;
-          const rand = Math.random();
-
-          const isBetter =
-            totalDiscrim < bestDiscrim ||
-            (totalDiscrim === bestDiscrim && totalPool > bestPool) ||
-            (totalDiscrim === bestDiscrim &&
-              totalPool === bestPool &&
-              totalRepeats < bestRepeats) ||
-            (totalDiscrim === bestDiscrim &&
-              totalPool === bestPool &&
-              totalRepeats === bestRepeats &&
-              rand > bestRand);
-
-          if (isBetter) {
-            bestDiscrim = totalDiscrim;
-            bestPool = totalPool;
-            bestRepeats = totalRepeats;
-            bestRand = rand;
-            bestSplit = [c1, c2];
-          }
-        });
-
-        return bestSplit;
-      }
-
-      // For 3+ courts, pick the best next 4-player court and recurse on the remaining entities
-      const scoredCandidates = candidateFirstCourts.map(
-        ({ pickedIndices, courtPlayers }) => {
-          const s = scoreFourPlayerGroup(courtPlayers);
-          return {
-            pickedIndices,
-            courtPlayers,
-            ...s,
-            rand: Math.random(),
-          };
-        },
-      );
-
-      scoredCandidates.sort((a, b) => {
-        if (a.discrimViolations !== b.discrimViolations) {
-          return a.discrimViolations - b.discrimViolations;
-        }
-        if (b.poolScore !== a.poolScore) {
-          return b.poolScore - a.poolScore;
-        }
-        if (a.repeatInteractions !== b.repeatInteractions) {
-          return a.repeatInteractions - b.repeatInteractions;
-        }
-        return b.rand - a.rand;
-      });
-
-      const bestFirst = scoredCandidates[0];
-      const pickedSet = new Set(bestFirst.pickedIndices);
-      const remainingEntities = restEntities.filter(
-        (_, idx) => !pickedSet.has(idx),
-      );
-
-      return [
-        bestFirst.courtPlayers,
-        ...splitEntitiesIntoCourts(remainingEntities, courtsNeeded - 1),
-      ];
-    };
-
-    const courtGroups = splitEntitiesIntoCourts(
-      chosenSubsetEntities,
-      numCourts,
-    );
-
-    // Order the court groups so Winners courts (or Tagged pods) appear on lower court numbers first
-    if (courtGroups.length > 1) {
-      courtGroups.sort((gA, gB) => {
-        const sA = scoreFourPlayerGroup(gA);
-        const sB = scoreFourPlayerGroup(gB);
-        const netWA = sA.wInCourt - sA.lInCourt;
-        const netWB = sB.wInCourt - sB.lInCourt;
-        if (netWB !== netWA) return netWB - netWA;
-        if (sB.taggedInCourt !== sA.taggedInCourt) {
-          return sB.taggedInCourt - sA.taggedInCourt;
-        }
-        return 0;
-      });
-    }
-
-    // 5. Form balanced 2v2 teams within each 4-player court while rotating unlocked partners
-    const isLockedTeam = (idA: string, idB: string) =>
-      activeLockedPairs.some(
-        (pair) => pair.includes(idA) && pair.includes(idB),
-      );
-
-    const getOutcomeWeight = (id: string) => {
-      const outcome = playerStatsMap.get(id)?.lastOutcome;
-      if (outcome === "W") return 1;
-      if (outcome === "L") return -1;
-      return 0;
-    };
-
-    const generatedCourts: CourtMatchup[] = courtGroups.map(
-      (courtPlayers, courtIdx) => {
-        const [p0, p1, p2, p3] = courtPlayers.map((p) => p.id);
-        const courtIdSet = new Set([p0, p1, p2, p3]);
-        const partitions: Array<[[string, string], [string, string]]> = [
-          [
-            [p0, p1],
-            [p2, p3],
-          ],
-          [
-            [p0, p2],
-            [p1, p3],
-          ],
-          [
-            [p0, p3],
-            [p1, p2],
-          ],
-        ];
-
-        const scoredPartitions = partitions.map(([t1, t2]) => {
-          // 1) Never split locked pairs that are on the court
-          let lockedViolations = 0;
-          activeLockedPairs.forEach(([idA, idB]) => {
-            if (courtIdSet.has(idA) && courtIdSet.has(idB)) {
-              const togetherOnT1 = t1.includes(idA) && t1.includes(idB);
-              const togetherOnT2 = t2.includes(idA) && t2.includes(idB);
-              if (!togetherOnT1 && !togetherOnT2) lockedViolations++;
-            }
-          });
-
-          // 2) On mixed Discrimination Mode courts (e.g. 2 tagged + 2 untagged), split evenly across both teams (1+1 vs 1+1)
-          const taggedT1 =
-            (activeDiscriminatedSet.has(t1[0]) ? 1 : 0) +
-            (activeDiscriminatedSet.has(t1[1]) ? 1 : 0);
-          const taggedT2 =
-            (activeDiscriminatedSet.has(t2[0]) ? 1 : 0) +
-            (activeDiscriminatedSet.has(t2[1]) ? 1 : 0);
-          const taggedBalanceDiff = isDiscriminationActive
-            ? Math.abs(taggedT1 - taggedT2)
-            : 0;
-
-          // 3) On mixed W/L courts (e.g. 2W + 2L), balance into 1W + 1L vs 1W + 1L
-          const weightT1 = getOutcomeWeight(t1[0]) + getOutcomeWeight(t1[1]);
-          const weightT2 = getOutcomeWeight(t2[0]) + getOutcomeWeight(t2[1]);
-          const balanceDiff = Math.abs(weightT1 - weightT2);
-
-          // 4) For unlocked teammates, rotate partners (avoid immediate & frequent repeat partnerships)
-          let immediatePartnerRepeats = 0;
-          let historicalPartnerRepeats = 0;
-
-          if (!isLockedTeam(t1[0], t1[1])) {
-            const s0 = playerStatsMap.get(t1[0]);
-            const s1 = playerStatsMap.get(t1[1]);
-            if (s0?.lastPartnerId === t1[1] || s1?.lastPartnerId === t1[0]) {
-              immediatePartnerRepeats++;
-            }
-            historicalPartnerRepeats +=
-              partnerCounts.get(getPairKey(t1[0], t1[1])) || 0;
-          }
-
-          if (!isLockedTeam(t2[0], t2[1])) {
-            const s0 = playerStatsMap.get(t2[0]);
-            const s1 = playerStatsMap.get(t2[1]);
-            if (s0?.lastPartnerId === t2[1] || s1?.lastPartnerId === t2[0]) {
-              immediatePartnerRepeats++;
-            }
-            historicalPartnerRepeats +=
-              partnerCounts.get(getPairKey(t2[0], t2[1])) || 0;
-          }
-
-          // 5) Secondary variety: minimize repeat opponent pairings
-          const historicalOpponentRepeats =
-            (opponentCounts.get(getPairKey(t1[0], t2[0])) || 0) +
-            (opponentCounts.get(getPairKey(t1[0], t2[1])) || 0) +
-            (opponentCounts.get(getPairKey(t1[1], t2[0])) || 0) +
-            (opponentCounts.get(getPairKey(t1[1], t2[1])) || 0);
-
-          return {
-            t1,
-            t2,
-            lockedViolations,
-            taggedBalanceDiff,
-            balanceDiff,
-            immediatePartnerRepeats,
-            historicalPartnerRepeats,
-            historicalOpponentRepeats,
-            rand: Math.random(),
-            swapSides: Math.random() < 0.5,
-            flipA: Math.random() < 0.5,
-            flipB: Math.random() < 0.5,
-          };
-        });
-
-        scoredPartitions.sort((a, b) => {
-          if (a.lockedViolations !== b.lockedViolations) {
-            return a.lockedViolations - b.lockedViolations;
-          }
-          if (a.taggedBalanceDiff !== b.taggedBalanceDiff) {
-            return a.taggedBalanceDiff - b.taggedBalanceDiff;
-          }
-          if (a.balanceDiff !== b.balanceDiff) {
-            return a.balanceDiff - b.balanceDiff;
-          }
-          if (a.immediatePartnerRepeats !== b.immediatePartnerRepeats) {
-            return a.immediatePartnerRepeats - b.immediatePartnerRepeats;
-          }
-          if (a.historicalPartnerRepeats !== b.historicalPartnerRepeats) {
-            return a.historicalPartnerRepeats - b.historicalPartnerRepeats;
-          }
-          if (a.historicalOpponentRepeats !== b.historicalOpponentRepeats) {
-            return a.historicalOpponentRepeats - b.historicalOpponentRepeats;
-          }
-          return b.rand - a.rand;
-        });
-
-        const best = scoredPartitions[0];
-        const rawTeamA = best.swapSides ? best.t2 : best.t1;
-        const rawTeamB = best.swapSides ? best.t1 : best.t2;
-
-        const teamA: [string, string] = best.flipA
-          ? [rawTeamA[0], rawTeamA[1]]
-          : [rawTeamA[1], rawTeamA[0]];
-        const teamB: [string, string] = best.flipB
-          ? [rawTeamB[0], rawTeamB[1]]
-          : [rawTeamB[1], rawTeamB[0]];
-
-        return {
-          id: targetCourtIds[courtIdx],
-          teamA,
-          teamB,
-          startedInRound: roundIdForStarted,
-        };
-      },
-    );
-
-    return {
-      generatedCourts,
-      remainingSittingOutIds,
-    };
-  };
-
   const generateMoreRounds = (
     countToGenerate = 1,
     overridePlayers = players,
@@ -1611,9 +1162,9 @@ export default function PickleballQueueGenerator() {
     overrideAllowMixups = allowDiscriminationMixups,
     overrideCourtCount = courtCount,
   ) => {
-    if (overridePlayers.length < 4) {
+    if (overridePlayers.length < 2) {
       showToastNotification(
-        "Need at least 4 players to generate rounds.",
+        "Need at least 2 players to generate rounds (1v1 / 2v1 / 2v2).",
         "error",
       );
       return;
@@ -1643,28 +1194,28 @@ export default function PickleballQueueGenerator() {
     let tempRounds = [...overrideRounds];
     const effectiveCourtCount = Math.max(
       1,
-      Math.min(overrideCourtCount, Math.floor(overridePlayers.length / 4)),
+      Math.min(overrideCourtCount, Math.floor(overridePlayers.length / 4) || 1),
     );
 
     for (let r = 0; r < countToGenerate; r++) {
       const nextRoundId = tempRounds.length + 1;
 
       if (tempRounds.length === 0) {
-        // Initial round generation: fill all configured courts (1..effectiveCourtCount)
         const courtIds = Array.from(
           { length: effectiveCourtCount },
           (_, i) => i + 1,
         );
-        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool(
-          overridePlayers,
-          courtIds,
-          [],
-          overridePlayers,
-          nextRoundId,
-          overrideDiscriminationMode,
-          overrideDiscriminatedIds,
-          overrideAllowMixups,
-        );
+        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool({
+          availablePlayers: overridePlayers,
+          courtsToFillIds: courtIds,
+          historyRounds: [],
+          allPlayers: overridePlayers,
+          roundIdForStarted: nextRoundId,
+          lockedPairs,
+          activeDiscriminationMode: overrideDiscriminationMode,
+          activeDiscriminatedIds: overrideDiscriminatedIds,
+          activeAllowMixups: overrideAllowMixups,
+        });
 
         tempRounds.push({
           id: nextRoundId,
@@ -1672,9 +1223,6 @@ export default function PickleballQueueGenerator() {
           sittingOut: remainingSittingOutIds,
         });
       } else {
-        // Advancing from an existing round:
-        // Courts with a winner selected are archived into the completed round,
-        // while unfinished courts continue playing in the new round!
         const prevRound = tempRounds[tempRounds.length - 1];
         const finishedCourts = prevRound.courts.filter(
           (c) => c.winner !== undefined,
@@ -1683,14 +1231,12 @@ export default function PickleballQueueGenerator() {
           (c) => c.winner === undefined,
         );
 
-        // Archive only the finished court(s) in the previous round so ongoing courts aren't double-counted
         const archivedPrevRound: Round = {
           ...prevRound,
           courts: finishedCourts,
         };
         tempRounds[tempRounds.length - 1] = archivedPrevRound;
 
-        // Players on ongoing courts stay on their courts; everyone else is available for the new match(es)
         const busyPlayerIds = new Set(
           ongoingCourts.flatMap((c) => [...c.teamA, ...c.teamB]),
         );
@@ -1698,7 +1244,6 @@ export default function PickleballQueueGenerator() {
           (p) => !busyPlayerIds.has(p.id),
         );
 
-        // Determine which court IDs need new matchups
         const ongoingCourtIdSet = new Set(ongoingCourts.map((c) => c.id));
         const allTargetCourtIds = Array.from(
           { length: Math.max(effectiveCourtCount, ongoingCourts.length) },
@@ -1708,16 +1253,17 @@ export default function PickleballQueueGenerator() {
           (id) => !ongoingCourtIdSet.has(id),
         );
 
-        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool(
+        const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool({
           availablePlayers,
           courtsToFillIds,
-          tempRounds,
-          overridePlayers,
-          nextRoundId,
-          overrideDiscriminationMode,
-          overrideDiscriminatedIds,
-          overrideAllowMixups,
-        );
+          historyRounds: tempRounds,
+          allPlayers: overridePlayers,
+          roundIdForStarted: nextRoundId,
+          lockedPairs,
+          activeDiscriminationMode: overrideDiscriminationMode,
+          activeDiscriminatedIds: overrideDiscriminatedIds,
+          activeAllowMixups: overrideAllowMixups,
+        });
 
         const combinedCourts = [...ongoingCourts, ...generatedCourts].sort(
           (a, b) => a.id - b.id,
@@ -1756,7 +1302,7 @@ export default function PickleballQueueGenerator() {
       if (currentRound.sittingOut.length >= 4) {
         const benchPlayers = currentRound.sittingOut
           .map((id) => players.find((p) => p.id === id))
-          .filter((p): p is Player => Boolean(p));
+          .filter((p): p is SessionPlayer => Boolean(p));
 
         if (benchPlayers.length >= 4) {
           const usedIds = new Set(currentRound.courts.map((c) => c.id));
@@ -1764,16 +1310,17 @@ export default function PickleballQueueGenerator() {
           while (usedIds.has(newCourtId)) newCourtId++;
 
           const { generatedCourts, remainingSittingOutIds } =
-            buildCourtsFromPool(
-              benchPlayers,
-              [newCourtId],
-              rounds.slice(0, -1),
-              players,
-              currentRound.id,
-              discriminationMode,
-              discriminatedIds,
-              allowDiscriminationMixups,
-            );
+            buildCourtsFromPool({
+              availablePlayers: benchPlayers,
+              courtsToFillIds: [newCourtId],
+              historyRounds: rounds.slice(0, -1),
+              allPlayers: players,
+              roundIdForStarted: currentRound.id,
+              lockedPairs,
+              activeDiscriminationMode: discriminationMode,
+              activeDiscriminatedIds: discriminatedIds,
+              activeAllowMixups: allowDiscriminationMixups,
+            });
 
           if (generatedCourts.length > 0) {
             const updatedRound: Round = {
@@ -1799,7 +1346,7 @@ export default function PickleballQueueGenerator() {
     showToastNotification(`Added Court ${nextCourtCount}!`, "success");
   };
 
-  // Remove a court and return its 4 players to the current bench
+  // Remove a court and return its players to the current bench
   const handleRemoveCourt = (targetCourtId?: number) => {
     if (
       courtCount <= 1 &&
@@ -1817,7 +1364,6 @@ export default function PickleballQueueGenerator() {
       const currentRound = rounds[lastIdx];
 
       if (currentRound.courts.length > 1) {
-        // Choose which court to remove: explicit targetCourtId, or highest-numbered unfinished court, or last court
         let courtToRemove =
           targetCourtId !== undefined
             ? currentRound.courts.find((c) => c.id === targetCourtId)
@@ -1873,7 +1419,6 @@ export default function PickleballQueueGenerator() {
     const lastIdx = rounds.length - 1;
     const currentRound = rounds[lastIdx];
 
-    // Refresh courts that started in this round and don't have a winner yet
     const refreshableCourts = currentRound.courts.filter(
       (c) =>
         c.winner === undefined &&
@@ -1894,16 +1439,17 @@ export default function PickleballQueueGenerator() {
     const availablePlayers = players.filter((p) => !busyIds.has(p.id));
     const courtsToFillIds = refreshableCourts.map((c) => c.id);
 
-    const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool(
+    const { generatedCourts, remainingSittingOutIds } = buildCourtsFromPool({
       availablePlayers,
       courtsToFillIds,
-      rounds.slice(0, -1),
-      players,
-      currentRound.id,
-      nextMode,
-      nextIds,
-      nextAllowMixups,
-    );
+      historyRounds: rounds.slice(0, -1),
+      allPlayers: players,
+      roundIdForStarted: currentRound.id,
+      lockedPairs,
+      activeDiscriminationMode: nextMode,
+      activeDiscriminatedIds: nextIds,
+      activeAllowMixups: nextAllowMixups,
+    });
 
     const updatedRound: Round = {
       ...currentRound,
@@ -2306,33 +1852,118 @@ export default function PickleballQueueGenerator() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 flex-wrap justify-end">
+            <button
+              id="btn-qr-share"
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
+              title="Share live session or standings via QR code"
+            >
+              <QrCode className="w-4 h-4 text-[#e2f13c] shrink-0" />
+              <span className="hidden md:inline">QR Share</span>
+            </button>
+
+            {organization ? (
+              <button
+                id="btn-org-logout"
+                type="button"
+                onClick={handleOrgLogout}
+                className="inline-flex items-center gap-1.5 bg-black/25 hover:bg-black/40 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold border border-white/15 text-white shadow-sm cursor-pointer"
+                title={`Signed in as ${organization.email} — click to sign out`}
+              >
+                <Building2 className="w-4 h-4 text-[#e2f13c] shrink-0" />
+                <span className="hidden sm:inline max-w-[130px] truncate">
+                  {organization.name}
+                </span>
+                <LogOut className="w-3.5 h-3.5 text-white/70 shrink-0" />
+              </button>
+            ) : (
+              <button
+                id="btn-org-signin"
+                type="button"
+                onClick={() => setShowAuthModal(true)}
+                className="inline-flex items-center gap-1.5 bg-[#e2f13c] hover:bg-[#d6e534] transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold uppercase tracking-wider border border-[#2f552b] text-[#3e6b39] shadow-sm cursor-pointer"
+                title="Sign in or create an Organization for Standings, Ranks, Hall of Fame & AI Player Cards"
+              >
+                <Building2 className="w-4 h-4 shrink-0" />
+                <span className="hidden xs:inline sm:inline">Organization</span>
+              </button>
+            )}
+
             <button
               id="btn-toggle-help"
               onClick={() => setShowHelp(!showHelp)}
-              className="inline-flex items-center gap-1.5 sm:gap-2 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-4 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
+              className="inline-flex items-center gap-1.5 sm:gap-2 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
               title={showHelp ? "Hide Guide" : "How it works"}
             >
               <HelpCircle className="w-4 h-4 text-[#e2f13c] shrink-0" />
-              <span className="hidden xs:inline sm:inline">
+              <span className="hidden sm:inline">
                 {showHelp ? "Hide" : "Guide"}
               </span>
             </button>
 
-            {players.length > 0 && (
+            {(players.length > 0 || rounds.length > 0) && (
               <button
                 id="btn-trigger-reset-confirm"
                 onClick={() => setShowConfirmReset(true)}
-                className="inline-flex items-center gap-1.5 sm:gap-2 bg-white/15 hover:bg-red-600 hover:border-red-500 active:scale-98 transition px-2.5 py-2 sm:px-4 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
-                title="Reset Board"
+                className="inline-flex items-center gap-1.5 sm:gap-2 bg-white/15 hover:bg-red-600 hover:border-red-500 active:scale-98 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer"
+                title={organization ? "Start New Session" : "Reset Board"}
               >
                 <RefreshCw className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">Reset Board</span>
+                <span className="hidden sm:inline">
+                  {organization ? "New Session" : "Reset Board"}
+                </span>
               </button>
             )}
           </div>
         </div>
       </header>
+
+      {/* ORGANIZATION VIEW SWITCHER */}
+      {organization && (
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6 bg-white px-3.5 py-2.5 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAppView("queue")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                appView === "queue"
+                  ? "bg-[#3e6b39] text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Grid
+                className={`w-3.5 h-3.5 ${appView === "queue" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
+              />
+              Queue Board
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAppView("org");
+                refreshOrgData();
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                appView === "org"
+                  ? "bg-[#3e6b39] text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Trophy
+                className={`w-3.5 h-3.5 ${appView === "org" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
+              />
+              Standings, Ranks &amp; Hall of Fame
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-[#e2f13c] text-[#3e6b39]">
+                {orgStandings.length}
+              </span>
+            </button>
+          </div>
+          <div className="text-[11px] font-semibold text-slate-500 hidden sm:block">
+            {sessionTitle} &bull; Auto-saved to PostgreSQL
+          </div>
+        </div>
+      )}
 
       {/* ==========================================
           TOAST & HELP GUIDES
@@ -2461,6 +2092,30 @@ export default function PickleballQueueGenerator() {
       {/* ==========================================
           MAIN LAYOUT CONTENT
           ========================================== */}
+      {appView === "org" && organization ? (
+        <OrgHubPanel
+          organization={organization}
+          standings={orgStandings}
+          hallOfFame={orgHallOfFame}
+          sessions={orgSessions}
+          activeSessionPlayers={players}
+          generatingAvatarIds={generatingAvatarIds}
+          aiConfigured={capabilities.aiConfigured}
+          storageConfigured={capabilities.storageConfigured}
+          onAddOrgPlayers={handleAddOrgPlayersFromHub}
+          onRenameOrgPlayer={handleRenameOrgPlayer}
+          onDeleteOrgPlayer={handleDeleteOrgPlayer}
+          onUploadAvatar={handleUploadPlayerAvatar}
+          onToggleCheckIn={handleToggleCheckIn}
+          onCheckInMany={(ids) => {
+            const members = orgStandings.filter((m) => ids.includes(m.id));
+            checkInOrgMembers(members);
+          }}
+          onUpdateOrgSettings={handleUpdateOrgSettings}
+          onOpenQrShare={() => setShowQrModal(true)}
+          onStartNewSession={() => setShowConfirmReset(true)}
+        />
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8 items-start">
         {/* ==========================================
             LEFT COLUMN: CONTROLS & PLAYERS
@@ -2479,13 +2134,27 @@ export default function PickleballQueueGenerator() {
               activeMobileTab === "players" ? "block" : "hidden lg:block"
             }`}
           >
-            <h2 className="text-xl font-bold text-slate-950 mb-1 flex items-center gap-2">
-              <Users className="w-5.5 h-5.5 text-[#3e6b39]" />
-              Players Setup
-            </h2>
+            <div className="flex items-start justify-between gap-2 mb-1">
+              <h2 className="text-xl font-bold text-slate-950 flex items-center gap-2">
+                <Users className="w-5.5 h-5.5 text-[#3e6b39]" />
+                Players Setup
+              </h2>
+              {organization && orgStandings.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppView("org");
+                    refreshOrgData();
+                  }}
+                  className="text-[11px] font-bold text-[#3e6b39] bg-[#f0f4f0] hover:bg-[#e2f13c]/40 px-2.5 py-1 rounded-xl border border-[#3e6b39]/20 transition cursor-pointer shrink-0"
+                >
+                  Check In Members ({orgStandings.length})
+                </button>
+              )}
+            </div>
             <p className="text-slate-500 text-xs mb-5">
-              Minimum 4 players required to run rotations. Added players are
-              listed as active roster chips.
+              4+ players auto-start 2v2 doubles (2–3 players supported for 1v1 /
+              2v1). Added players are listed as active roster chips.
             </p>
 
             <form onSubmit={handleAddPlayers} className="mb-6">
@@ -3020,7 +2689,7 @@ export default function PickleballQueueGenerator() {
             activeMobileTab === "courts" ? "block" : "hidden lg:block"
           }`}
         >
-          {players.length < 4 ? (
+          {players.length < 2 && rounds.length === 0 ? (
             /* PLACEHOLDER WHEN NOT ENOUGH PLAYERS */
             <div
               id="courts-empty-state"
@@ -3045,15 +2714,15 @@ export default function PickleballQueueGenerator() {
                 Build Your Court Lineup
               </h3>
               <p className="text-slate-500 text-sm max-w-md leading-relaxed mb-5">
-                Pickleball requires a minimum of <b>4 players</b> (2v2) to
-                generate court lineups.{" "}
+                Add <b>4+ players</b> to auto-start 2v2 doubles, or{" "}
+                <b>2–3 players</b> for 1v1 / 2v1 games.{" "}
                 <span className="hidden lg:inline">
                   Add your playing squad in the left column to configure the
                   game.
                 </span>
                 <span className="lg:hidden">
-                  You currently have <b>{players.length}</b> of 4 required
-                  players.
+                  You currently have <b>{players.length}</b> player
+                  {players.length === 1 ? "" : "s"}.
                 </span>
               </p>
               <button
@@ -3170,13 +2839,17 @@ export default function PickleballQueueGenerator() {
                   <button
                     id="btn-generate-initial"
                     onClick={() => generateMoreRounds(1)}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-xl"
+                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#e2f13c] hover:bg-[#d6e534] active:scale-97 text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-xl cursor-pointer"
                   >
                     <Shuffle
                       className="w-4 h-4 text-[#3e6b39]"
                       strokeWidth={2.5}
                     />
-                    Generate Initial 1 Round
+                    {players.length === 2
+                      ? "Generate Initial 1 Round (1v1)"
+                      : players.length === 3
+                        ? "Generate Initial 1 Round (2v1)"
+                        : "Generate Initial 1 Round"}
                   </button>
                 </div>
               ) : (
@@ -3344,13 +3017,26 @@ export default function PickleballQueueGenerator() {
                                                           >
                                                             {i > 0 && " & "}
                                                             <span
-                                                              className={
+                                                              title={
+                                                                isPlayerDeparted(
+                                                                  pid,
+                                                                )
+                                                                  ? "Removed from active lineup"
+                                                                  : undefined
+                                                              }
+                                                              className={`${
                                                                 isPlayerDiscriminated(
                                                                   pid,
                                                                 )
                                                                   ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
                                                                   : ""
-                                                              }
+                                                              } ${
+                                                                isPlayerDeparted(
+                                                                  pid,
+                                                                )
+                                                                  ? "opacity-70 italic"
+                                                                  : ""
+                                                              }`}
                                                             >
                                                               {getPlayerName(
                                                                 pid,
@@ -3397,13 +3083,26 @@ export default function PickleballQueueGenerator() {
                                                           >
                                                             {i > 0 && " & "}
                                                             <span
-                                                              className={
+                                                              title={
+                                                                isPlayerDeparted(
+                                                                  pid,
+                                                                )
+                                                                  ? "Removed from active lineup"
+                                                                  : undefined
+                                                              }
+                                                              className={`${
                                                                 isPlayerDiscriminated(
                                                                   pid,
                                                                 )
                                                                   ? "bg-gradient-to-r from-amber-800 via-orange-600 to-amber-700 bg-clip-text text-transparent font-extrabold"
                                                                   : ""
-                                                              }
+                                                              } ${
+                                                                isPlayerDeparted(
+                                                                  pid,
+                                                                )
+                                                                  ? "opacity-70 italic"
+                                                                  : ""
+                                                              }`}
                                                             >
                                                               {getPlayerName(
                                                                 pid,
@@ -3619,7 +3318,14 @@ export default function PickleballQueueGenerator() {
                                               </span>
                                             ) : (
                                               <span className="text-[9px] font-bold text-white/85">
-                                                Doubles 2v2
+                                                {court.teamA.length === 1 &&
+                                                court.teamB.length === 1
+                                                  ? "Singles 1v1"
+                                                  : court.teamA.length +
+                                                        court.teamB.length ===
+                                                      3
+                                                    ? `Cutthroat ${court.teamA.length}v${court.teamB.length}`
+                                                    : "Doubles 2v2"}
                                               </span>
                                             )}
                                             {round.courts.length > 1 && (
@@ -4090,20 +3796,27 @@ export default function PickleballQueueGenerator() {
                   <button
                     id="btn-generate-more"
                     onClick={() => generateMoreRounds(1)}
-                    aria-disabled={Boolean(unfinishedRound)}
+                    aria-disabled={
+                      Boolean(unfinishedRound) || players.length < 2
+                    }
                     className={`w-full sm:w-auto justify-center inline-flex items-center gap-2 px-6 py-4 sm:py-3.5 border-2 text-xs font-black uppercase tracking-wider italic shadow-md transition rounded-2xl sm:rounded-xl cursor-pointer ${
-                      unfinishedRound
+                      unfinishedRound || players.length < 2
                         ? "bg-slate-100 hover:bg-slate-200 text-slate-500 border-slate-300 shadow-none"
                         : "bg-[#e2f13c] hover:bg-[#d6e534] active:scale-98 text-[#3e6b39] border-[#3e6b39]"
                     }`}
                   >
                     <Plus
-                      className={`w-4 h-4 ${unfinishedRound ? "text-slate-400" : "text-[#3e6b39]"}`}
+                      className={`w-4 h-4 ${unfinishedRound || players.length < 2 ? "text-slate-400" : "text-[#3e6b39]"}`}
                       strokeWidth={3}
                     />
                     Generate Next Round (Round {rounds.length + 1})
                   </button>
-                  {unfinishedRound ? (
+                  {players.length < 2 ? (
+                    <p className="text-[11px] font-semibold text-slate-500 text-center">
+                      Add at least 2 players above to generate Round{" "}
+                      {rounds.length + 1} (Past Matches are preserved above).
+                    </p>
+                  ) : unfinishedRound ? (
                     <p className="text-[11px] font-semibold text-slate-500 text-center">
                       {currentActiveRound &&
                       currentActiveRound.courts.length > 1
@@ -4131,118 +3844,121 @@ export default function PickleballQueueGenerator() {
           )}
         </div>
       </div>
+      )}
 
       {/* ==========================================
           MOBILE BOTTOM TAB NAVIGATION BAR (< lg)
           ========================================== */}
-      <nav
-        id="mobile-bottom-nav"
-        aria-label="Mobile navigation"
-        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] lg:hidden"
-      >
-        <div className="max-w-md mx-auto grid grid-cols-3 gap-1 px-3 py-1.5">
-          <button
-            id="mobile-tab-courts"
-            type="button"
-            onClick={() => setActiveMobileTab("courts")}
-            className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
-              activeMobileTab === "courts"
-                ? "bg-[#3e6b39] text-white shadow-xs"
-                : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            }`}
-          >
-            <div className="flex items-center gap-1.5">
-              <Grid
-                className={`w-4 h-4 ${
-                  activeMobileTab === "courts"
-                    ? "text-[#e2f13c]"
-                    : "text-slate-500"
-                }`}
-              />
-              <span
-                className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
-                  activeMobileTab === "courts"
-                    ? "bg-[#e2f13c] text-[#3e6b39]"
-                    : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                {rounds.length > 0
-                  ? `R${rounds.length}`
-                  : `${currentActiveRound ? currentActiveRound.courts.length : courtCount}C`}
+      {appView === "queue" && (
+        <nav
+          id="mobile-bottom-nav"
+          aria-label="Mobile navigation"
+          className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] lg:hidden"
+        >
+          <div className="max-w-md mx-auto grid grid-cols-3 gap-1 px-3 py-1.5">
+            <button
+              id="mobile-tab-courts"
+              type="button"
+              onClick={() => setActiveMobileTab("courts")}
+              className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
+                activeMobileTab === "courts"
+                  ? "bg-[#3e6b39] text-white shadow-xs"
+                  : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <Grid
+                  className={`w-4 h-4 ${
+                    activeMobileTab === "courts"
+                      ? "text-[#e2f13c]"
+                      : "text-slate-500"
+                  }`}
+                />
+                <span
+                  className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
+                    activeMobileTab === "courts"
+                      ? "bg-[#e2f13c] text-[#3e6b39]"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {rounds.length > 0
+                    ? `R${rounds.length}`
+                    : `${currentActiveRound ? currentActiveRound.courts.length : courtCount}C`}
+                </span>
+              </div>
+              <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
+                Courts
               </span>
-            </div>
-            <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
-              Courts
-            </span>
-          </button>
+            </button>
 
-          <button
-            id="mobile-tab-players"
-            type="button"
-            onClick={() => setActiveMobileTab("players")}
-            className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
-              activeMobileTab === "players"
-                ? "bg-[#3e6b39] text-white shadow-xs"
-                : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            }`}
-          >
-            <div className="flex items-center gap-1.5">
-              <Users
-                className={`w-4 h-4 ${
-                  activeMobileTab === "players"
-                    ? "text-[#e2f13c]"
-                    : "text-slate-500"
-                }`}
-              />
-              <span
-                className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
-                  activeMobileTab === "players"
-                    ? "bg-[#e2f13c] text-[#3e6b39]"
-                    : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                {players.length}
+            <button
+              id="mobile-tab-players"
+              type="button"
+              onClick={() => setActiveMobileTab("players")}
+              className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
+                activeMobileTab === "players"
+                  ? "bg-[#3e6b39] text-white shadow-xs"
+                  : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <Users
+                  className={`w-4 h-4 ${
+                    activeMobileTab === "players"
+                      ? "text-[#e2f13c]"
+                      : "text-slate-500"
+                  }`}
+                />
+                <span
+                  className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
+                    activeMobileTab === "players"
+                      ? "bg-[#e2f13c] text-[#3e6b39]"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {players.length}
+                </span>
+              </div>
+              <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
+                Players
               </span>
-            </div>
-            <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
-              Players
-            </span>
-          </button>
+            </button>
 
-          <button
-            id="mobile-tab-stats"
-            type="button"
-            onClick={() => setActiveMobileTab("stats")}
-            className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
-              activeMobileTab === "stats"
-                ? "bg-[#3e6b39] text-white shadow-xs"
-                : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            }`}
-          >
-            <div className="flex items-center gap-1.5">
-              <Award
-                className={`w-4 h-4 ${
-                  activeMobileTab === "stats"
-                    ? "text-[#e2f13c]"
-                    : "text-slate-500"
-                }`}
-              />
-              <span
-                className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
-                  activeMobileTab === "stats"
-                    ? "bg-[#e2f13c] text-[#3e6b39]"
-                    : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                {rounds.length}
+            <button
+              id="mobile-tab-stats"
+              type="button"
+              onClick={() => setActiveMobileTab("stats")}
+              className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer select-none ${
+                activeMobileTab === "stats"
+                  ? "bg-[#3e6b39] text-white shadow-xs"
+                  : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <Award
+                  className={`w-4 h-4 ${
+                    activeMobileTab === "stats"
+                      ? "text-[#e2f13c]"
+                      : "text-slate-500"
+                  }`}
+                />
+                <span
+                  className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full leading-none ${
+                    activeMobileTab === "stats"
+                      ? "bg-[#e2f13c] text-[#3e6b39]"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {rounds.length}
+                </span>
+              </div>
+              <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
+                Stats
               </span>
-            </div>
-            <span className="text-[11px] font-extrabold tracking-tight mt-0.5">
-              Stats
-            </span>
-          </button>
-        </div>
-      </nav>
+            </button>
+          </div>
+        </nav>
+      )}
 
       {/* ==========================================
           CONFIRM BOARD RESET DIALOG MODAL
@@ -4268,36 +3984,58 @@ export default function PickleballQueueGenerator() {
                   <AlertTriangle className="w-6 h-6" />
                 </div>
                 <h3 className="text-xl font-black text-slate-900 tracking-tight">
-                  Clear Session?
+                  {organization ? "Start New Session?" : "Clear Session?"}
                 </h3>
               </div>
 
               <p className="text-slate-500 text-sm leading-relaxed mb-6">
-                Are you absolutely sure? This action will permanently remove all
-                players, partnerships, history stats, and generated matchup
-                rounds.
+                {organization
+                  ? "This archives the current queue session and opens a fresh board. Your Organization's Standings, Valorant Ranks, and Hall of Fame will be preserved."
+                  : "Are you absolutely sure? This action will permanently remove all players, partnerships, history stats, and generated matchup rounds."}
               </p>
 
               <div className="flex gap-3 justify-end">
                 <button
                   id="btn-cancel-reset"
                   onClick={() => setShowConfirmReset(false)}
-                  className="px-4 py-3 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-semibold text-slate-700 transition"
+                  className="px-4 py-3 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-semibold text-slate-700 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   id="btn-confirm-reset"
                   onClick={handleResetAll}
-                  className="px-5 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-bold shadow-md transition"
+                  className="px-5 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-bold shadow-md transition cursor-pointer"
                 >
-                  Yes, Clear Everything
+                  {organization ? "Start New Session" : "Yes, Clear Everything"}
                 </button>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* ORGANIZATION AUTH & QR SHARE MODALS */}
+      <OrgAuthModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        dbConfigured={capabilities.dbConfigured}
+        onAuthenticated={handleOrgAuthenticated}
+      />
+
+      <QrShareModal
+        isOpen={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        sessionShareToken={sessionShareToken}
+        orgSlug={organization?.slug}
+        orgName={organization?.name}
+        publicShareEnabled={organization?.publicShareEnabled ?? true}
+        onTogglePublicShare={
+          organization
+            ? (next) => handleUpdateOrgSettings({ publicShareEnabled: next })
+            : undefined
+        }
+      />
 
       {/* ==========================================
           FOOTER INFO / RECENT LOGS
@@ -4310,8 +4048,9 @@ export default function PickleballQueueGenerator() {
           Pickleball Queue Generator &bull; Clyde Joseph &bull; 2026
         </p>
         <p className="mt-1 text-[10px]">
-          State is persistently saved locally in your browser. Fully functional
-          offline. No sign-up required.
+          {capabilities.dbConfigured
+            ? "Sessions, player W-Ls, and Organization rankings are persisted to PostgreSQL."
+            : "State is persistently saved locally in your browser. Add DATABASE_URL for cloud & Organization sync."}
         </p>
       </footer>
     </div>

@@ -1,0 +1,668 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  Award,
+  Check,
+  Crown,
+  Flame,
+  History,
+  Pencil,
+  Plus,
+  QrCode,
+  Sparkles,
+  Trash2,
+  Trophy,
+  UserCheck,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import type { HallOfFameSummary } from "@/lib/org-stats";
+import type {
+  OrgPlayerProfile,
+  OrgSummary,
+  SessionPlayer,
+  SessionSummary,
+} from "@/lib/types";
+import { getValorantRank } from "@/lib/valorant";
+import { PlayerCard } from "./PlayerCard";
+import { ValorantRankBadge } from "./ValorantRankBadge";
+
+interface OrgHubPanelProps {
+  organization: OrgSummary;
+  standings: OrgPlayerProfile[];
+  hallOfFame: HallOfFameSummary | null;
+  sessions: SessionSummary[];
+  activeSessionPlayers: SessionPlayer[];
+  generatingAvatarIds: Record<string, boolean>;
+  aiConfigured: boolean;
+  storageConfigured: boolean;
+  onAddOrgPlayers: (namesInput: string) => Promise<void>;
+  onRenameOrgPlayer: (playerId: string, name: string) => Promise<void>;
+  onDeleteOrgPlayer: (playerId: string) => Promise<void>;
+  onUploadAvatar: (playerId: string, file: File) => Promise<void>;
+  onToggleCheckIn: (member: OrgPlayerProfile) => void;
+  onCheckInMany: (memberIds: string[]) => void;
+  onUpdateOrgSettings: (updates: {
+    name?: string;
+    publicShareEnabled?: boolean;
+  }) => Promise<void>;
+  onOpenQrShare: () => void;
+  onStartNewSession: () => void;
+}
+
+export function OrgHubPanel({
+  organization,
+  standings,
+  hallOfFame,
+  sessions,
+  activeSessionPlayers,
+  generatingAvatarIds,
+  aiConfigured,
+  storageConfigured,
+  onAddOrgPlayers,
+  onRenameOrgPlayer,
+  onDeleteOrgPlayer,
+  onUploadAvatar,
+  onToggleCheckIn,
+  onCheckInMany,
+  onUpdateOrgSettings,
+  onOpenQrShare,
+  onStartNewSession,
+}: OrgHubPanelProps) {
+  const [subTab, setSubTab] = useState<
+    "standings" | "hall_of_fame" | "roster" | "history"
+  >("standings");
+  const [sortBy, setSortBy] = useState<
+    "rr" | "winRate" | "wins" | "gamesPlayed"
+  >("rr");
+  const [newMemberInput, setNewMemberInput] = useState("");
+  const [editingOrgName, setEditingOrgName] = useState(false);
+  const [orgNameDraft, setOrgNameDraft] = useState(organization.name);
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [playerNameDraft, setPlayerNameDraft] = useState("");
+
+  const checkedInOrgIds = new Set(
+    activeSessionPlayers
+      .map((p) => p.orgPlayerId)
+      .filter((id): id is string => Boolean(id)),
+  );
+
+  const sortedStandings = [...standings].sort((a, b) => {
+    if (sortBy === "winRate") {
+      if (b.winRate !== a.winRate) return b.winRate - a.winRate;
+      return b.gamesPlayed - a.gamesPlayed;
+    }
+    if (sortBy === "wins") {
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      return b.winRate - a.winRate;
+    }
+    if (sortBy === "gamesPlayed") {
+      if (b.gamesPlayed !== a.gamesPlayed) return b.gamesPlayed - a.gamesPlayed;
+      return b.rr - a.rr;
+    }
+    if (b.rr !== a.rr) return b.rr - a.rr;
+    return b.wins - a.wins;
+  });
+
+  const handleCreateMembers = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMemberInput.trim()) return;
+    await onAddOrgPlayers(newMemberInput);
+    setNewMemberInput("");
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Organization Banner */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 card-shadow flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            {editingOrgName ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (orgNameDraft.trim()) {
+                    await onUpdateOrgSettings({ name: orgNameDraft.trim() });
+                  }
+                  setEditingOrgName(false);
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={orgNameDraft}
+                  onChange={(e) => setOrgNameDraft(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-[#3e6b39] text-sm font-bold outline-none"
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-xl bg-[#3e6b39] text-white text-xs font-bold cursor-pointer"
+                >
+                  Save
+                </button>
+              </form>
+            ) : (
+              <>
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight truncate">
+                  {organization.name}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrgNameDraft(organization.name);
+                    setEditingOrgName(true);
+                  }}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="Rename Organization"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+          <p className="text-xs text-slate-500">
+            {standings.length} members &bull; {checkedInOrgIds.size} checked in
+            to active session &bull; {organization.email}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenQrShare}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#f0f4f0] hover:bg-[#e3ebe3] text-[#3e6b39] border border-[#3e6b39]/20 text-xs font-bold cursor-pointer"
+          >
+            <QrCode className="w-4 h-4" />
+            QR Share
+          </button>
+          <button
+            type="button"
+            onClick={onStartNewSession}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-xs font-black uppercase tracking-wide cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            New Session
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation tabs */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: "standings", label: "Standings & Ranks", icon: Award },
+          { id: "hall_of_fame", label: "Hall of Fame", icon: Trophy },
+          {
+            id: "roster",
+            label: `Player Cards & Check-In (${standings.length})`,
+            icon: Users,
+          },
+          {
+            id: "history",
+            label: `Session History (${sessions.length})`,
+            icon: History,
+          },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubTab(tab.id as typeof subTab)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-extrabold transition cursor-pointer ${
+                active
+                  ? "bg-[#3e6b39] text-white shadow-sm"
+                  : "bg-white text-slate-600 hover:bg-slate-50 border border-slate-200"
+              }`}
+            >
+              <Icon
+                className={`w-4 h-4 ${active ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
+              />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: STANDINGS */}
+      {subTab === "standings" && (
+        <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-200 card-shadow space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                <Award className="w-5 h-5 text-[#3e6b39]" />
+                Organization Standings
+              </h3>
+              <p className="text-xs text-slate-500">
+                Valorant RR climbs +25 RR per win (+5 bonus on 3+ win streaks)
+                and -15 RR per loss.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-slate-400 font-semibold mr-1">Sort:</span>
+              {(
+                [
+                  ["rr", "Rank / RR"],
+                  ["winRate", "Win Rate"],
+                  ["wins", "Wins"],
+                  ["gamesPlayed", "Played"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSortBy(key)}
+                  className={`px-2.5 py-1 rounded-xl font-bold transition cursor-pointer ${
+                    sortBy === key
+                      ? "bg-[#e2f13c] text-[#3e6b39] border border-[#3e6b39]/40"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {sortedStandings.length === 0 ? (
+            <div className="text-center py-12 bg-[#f0f4f0]/40 rounded-2xl border border-dashed border-[#3e6b39]/25">
+              <Users className="w-10 h-10 text-[#3e6b39]/40 mx-auto mb-2" />
+              <p className="text-sm font-bold text-slate-700">
+                No members in this Organization yet
+              </p>
+              <p className="text-xs text-slate-500 mt-1 mb-4">
+                Add players in the Player Cards tab or directly from the Queue
+                Board.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSubTab("roster")}
+                className="px-4 py-2 rounded-xl bg-[#3e6b39] text-white text-xs font-bold cursor-pointer"
+              >
+                Add Organization Players
+              </button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-slate-100">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#f0f4f0]/80 text-[#3e6b39] font-extrabold uppercase tracking-wider border-b border-slate-100">
+                  <tr>
+                    <th className="px-4 py-3">#</th>
+                    <th className="px-4 py-3">Player</th>
+                    <th className="px-4 py-3">Valorant Rank</th>
+                    <th className="px-4 py-3 text-center">W - L</th>
+                    <th className="px-4 py-3 text-center">Win Rate</th>
+                    <th className="px-4 py-3 text-center">Played</th>
+                    <th className="px-4 py-3 text-right">Today&apos;s Queue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sortedStandings.map((member, idx) => {
+                    const isCheckedIn = checkedInOrgIds.has(member.id);
+                    const peak = getValorantRank(member.peakRr);
+                    return (
+                      <tr
+                        key={member.id}
+                        className="hover:bg-[#f0f4f0]/30 transition"
+                      >
+                        <td className="px-4 py-3 font-black text-slate-500">
+                          {idx + 1}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-9 h-9 rounded-xl overflow-hidden bg-slate-800 text-white flex items-center justify-center font-black text-xs shrink-0 border border-slate-200">
+                              {member.avatarUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={member.avatarUrl}
+                                  alt={member.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                member.name.slice(0, 2).toUpperCase()
+                              )}
+                            </div>
+                            <div>
+                              <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                                {member.name}
+                                {member.winStreak >= 3 && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded-full">
+                                    <Flame className="w-3 h-3" />
+                                    {member.winStreak}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                Peak: {peak.label}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <ValorantRankBadge rr={member.rr} size="sm" />
+                        </td>
+                        <td className="px-4 py-3 text-center font-mono font-bold text-slate-800">
+                          {member.wins}W - {member.losses}L
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className="px-2 py-0.5 rounded-full bg-[#e2f13c]/45 text-[#3e6b39] font-mono font-extrabold">
+                            {member.winRate}%
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center font-mono text-slate-600">
+                          {member.gamesPlayed}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onToggleCheckIn(member)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                              isCheckedIn
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200"
+                                : "bg-[#3e6b39] hover:bg-[#2e5229] text-white"
+                            }`}
+                          >
+                            {isCheckedIn ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                Checked In
+                              </>
+                            ) : (
+                              <>
+                                <UserPlus className="w-3.5 h-3.5" />
+                                Check In
+                              </>
+                            )}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: HALL OF FAME */}
+      {subTab === "hall_of_fame" && (
+        <div className="space-y-6">
+          <div className="bg-gradient-to-br from-[#233d20] via-[#3e6b39] to-[#1e351b] rounded-3xl p-5 sm:p-7 text-white shadow-lg border border-[#2e5229]">
+            <div className="flex items-center gap-2.5 mb-2">
+              <Crown className="w-6 h-6 text-[#e2f13c]" />
+              <h3 className="text-xl font-black tracking-tight">
+                {organization.name} Hall of Fame
+              </h3>
+            </div>
+            <p className="text-xs text-white/75 mb-6">
+              Top-ranked champions and standout award winners across all
+              recorded Organization sessions.
+            </p>
+
+            {!hallOfFame || hallOfFame.podium.length === 0 ? (
+              <div className="bg-black/25 border border-white/10 rounded-2xl p-8 text-center text-xs text-white/75">
+                Play and record at least one match to crown your Hall of Fame
+                champions!
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                {hallOfFame.podium.map((player, idx) => (
+                  <div
+                    key={player.id}
+                    className={
+                      idx === 0 ? "sm:order-2 sm:-translate-y-2" : idx === 1 ? "sm:order-1" : "sm:order-3"
+                    }
+                  >
+                    <PlayerCard
+                      player={player}
+                      rankPosition={idx + 1}
+                      canEditAvatar={false}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {hallOfFame && hallOfFame.awards.length > 0 && (
+            <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 card-shadow">
+              <h4 className="text-base font-extrabold text-slate-900 mb-4 flex items-center gap-2">
+                <Trophy className="w-4.5 h-4.5 text-[#3e6b39]" />
+                Spotlight Awards
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {hallOfFame.awards.map((award) => (
+                  <PlayerCard
+                    key={award.key}
+                    player={award.player}
+                    awardTitle={award.title}
+                    awardMetric={award.metricLabel}
+                    compact
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: PLAYER CARDS & CHECK-IN */}
+      {subTab === "roster" && (
+        <div className="space-y-5">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 card-shadow space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-[#3e6b39]" />
+                  Organization Roster &amp; Cartoony Player Cards
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Upload any player photo to generate a cartoony esports
+                  portrait with Gemini AI, and check in who&apos;s playing
+                  today.
+                </p>
+              </div>
+              {standings.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCheckInMany(
+                      standings
+                        .filter((m) => !checkedInOrgIds.has(m.id))
+                        .map((m) => m.id),
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#f0f4f0] hover:bg-[#e2f13c]/40 text-[#3e6b39] text-xs font-bold border border-[#3e6b39]/20 cursor-pointer"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  Check In All Remaining
+                </button>
+              )}
+            </div>
+
+            {(!aiConfigured || !storageConfigured) && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-900">
+                <strong>AI Player Cards setup note:</strong>{" "}
+                {!aiConfigured && "GEMINI_API_KEY "}
+                {!aiConfigured && !storageConfigured && "and "}
+                {!storageConfigured &&
+                  "SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY "}
+                must be set in{" "}
+                <code className="font-mono bg-amber-100 px-1 rounded">
+                  .env
+                </code>{" "}
+                for photo-to-cartoon generation &amp; upload.
+              </div>
+            )}
+
+            <form
+              onSubmit={handleCreateMembers}
+              className="flex flex-col sm:flex-row gap-2"
+            >
+              <input
+                type="text"
+                placeholder="Add Organization members (e.g. Alex, Sam, Jordan)"
+                value={newMemberInput}
+                onChange={(e) => setNewMemberInput(e.target.value)}
+                className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 focus:border-[#3e6b39] focus:bg-white rounded-xl text-sm outline-none"
+              />
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border-2 border-[#3e6b39] text-xs font-black uppercase tracking-wider cursor-pointer shrink-0"
+              >
+                + Add to Org
+              </button>
+            </form>
+          </div>
+
+          <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            {standings.map((member, idx) => {
+              const isCheckedIn = checkedInOrgIds.has(member.id);
+              return (
+                <div key={member.id} className="space-y-2">
+                  <PlayerCard
+                    player={member}
+                    rankPosition={idx + 1}
+                    canEditAvatar
+                    isGeneratingAvatar={Boolean(generatingAvatarIds[member.id])}
+                    onUploadAvatar={(pid, file) => onUploadAvatar(pid, file)}
+                  />
+
+                  <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-1.5 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => onToggleCheckIn(member)}
+                      className={`flex-1 py-1.5 px-2 rounded-xl text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                        isCheckedIn
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-[#3e6b39] text-white hover:bg-[#2e5229]"
+                      }`}
+                    >
+                      {isCheckedIn ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          In Queue
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-3 h-3" />
+                          Check In
+                        </>
+                      )}
+                    </button>
+
+                    {editingPlayerId === member.id ? (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (playerNameDraft.trim()) {
+                            await onRenameOrgPlayer(
+                              member.id,
+                              playerNameDraft.trim(),
+                            );
+                          }
+                          setEditingPlayerId(null);
+                        }}
+                        className="flex items-center gap-1"
+                      >
+                        <input
+                          type="text"
+                          value={playerNameDraft}
+                          onChange={(e) => setPlayerNameDraft(e.target.value)}
+                          className="w-20 px-1.5 py-1 text-xs border rounded-lg"
+                          autoFocus
+                        />
+                        <button
+                          type="submit"
+                          className="text-[10px] font-bold px-1.5 py-1 bg-[#3e6b39] text-white rounded-lg cursor-pointer"
+                        >
+                          OK
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPlayerId(member.id);
+                            setPlayerNameDraft(member.name);
+                          }}
+                          className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                          title="Rename member"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteOrgPlayer(member.id)}
+                          className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600 cursor-pointer"
+                          title="Delete member from Organization"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: SESSION HISTORY */}
+      {subTab === "history" && (
+        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 card-shadow space-y-3">
+          <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+            <History className="w-5 h-5 text-[#3e6b39]" />
+            Queue Sessions History
+          </h3>
+          {sessions.length === 0 ? (
+            <p className="text-xs text-slate-500">No sessions recorded yet.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 border border-slate-100 rounded-2xl overflow-hidden">
+              {sessions.map((s) => (
+                <div
+                  key={s.id}
+                  className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">
+                        {s.title}
+                      </span>
+                      <span
+                        className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
+                          s.status === "active"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {s.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {s.playerCount} players &bull; {s.roundCount} rounds &bull;
+                      Updated {new Date(s.updatedAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <a
+                    href={`/share/${s.shareToken}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-[#f0f4f0] hover:bg-[#e2f13c]/40 text-[#3e6b39] text-xs font-bold shrink-0"
+                  >
+                    View Matchups
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
