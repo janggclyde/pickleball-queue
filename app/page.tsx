@@ -30,6 +30,7 @@ import {
   Sparkles,
   Check,
   Building2,
+  Flag,
   LogOut,
   QrCode,
   Trophy,
@@ -758,6 +759,28 @@ export default function PickleballQueueGenerator() {
   const handleResetAll = async () => {
     if (capabilities.dbConfigured) {
       try {
+        // Flush latest Queue + Round Robin state before archiving so no final results are lost
+        const latestState: QueueState = {
+          players,
+          lockedPairs,
+          rounds,
+          courtCount,
+          discriminationMode,
+          discriminatedIds,
+          allowDiscriminationMixups,
+          departedPlayerNames,
+          roundRobin: roundRobinState,
+        };
+        await fetch("/api/sessions/current", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId,
+            title: sessionTitle,
+            state: latestState,
+          }),
+        });
+
         const res = await fetch("/api/sessions/new", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -782,6 +805,7 @@ export default function PickleballQueueGenerator() {
     setRounds([]);
     setCourtCount(1);
     setDepartedPlayerNames({});
+    setRoundRobinState(createEmptyRoundRobinState());
     setSelectedForLock([]);
     setDiscriminationMode(false);
     setDiscriminatedIds([]);
@@ -794,9 +818,9 @@ export default function PickleballQueueGenerator() {
     setShowConfirmReset(false);
     showToastNotification(
       organization
-        ? "Started a new queue session! Organization standings & history preserved."
-        : "All players, rounds, and locked pairs have been cleared.",
-      "info",
+        ? "Session finished & archived! Organization standings & history preserved."
+        : "Session finished! Ready for a fresh board.",
+      "success",
     );
   };
 
@@ -1004,6 +1028,72 @@ export default function PickleballQueueGenerator() {
     );
     return { ok: true };
   };
+
+  const handleSyncRoundRobinPodium = useCallback(
+    async (completedRr: RoundRobinState) => {
+      if (
+        !organization ||
+        !capabilities.dbConfigured ||
+        !completedRr.countTowardOrgStats
+      ) {
+        return;
+      }
+
+      try {
+        skipNextDbSaveRef.current = true;
+        const payload: QueueState = {
+          players,
+          lockedPairs,
+          rounds,
+          courtCount,
+          discriminationMode,
+          discriminatedIds,
+          allowDiscriminationMixups,
+          departedPlayerNames,
+          roundRobin: completedRr,
+        };
+        const res = await fetch("/api/sessions/current", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId,
+            title: sessionTitle,
+            state: payload,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.session?.id) setSessionId(data.session.id);
+          if (data.session?.shareToken) {
+            setSessionShareToken(data.session.shareToken);
+          }
+          await refreshOrgData();
+          showToastNotification(
+            "Player ranks updated based on tournament results!",
+            "success",
+          );
+        }
+      } catch (err) {
+        console.error("Failed to sync podium ranks:", err);
+      }
+    },
+    [
+      organization,
+      capabilities.dbConfigured,
+      players,
+      lockedPairs,
+      rounds,
+      courtCount,
+      discriminationMode,
+      discriminatedIds,
+      allowDiscriminationMixups,
+      departedPlayerNames,
+      sessionId,
+      sessionTitle,
+      refreshOrgData,
+      showToastNotification,
+    ],
+  );
 
   // ==========================================
   // DISCRIMINATION MODE
@@ -1934,17 +2024,18 @@ export default function PickleballQueueGenerator() {
               </span>
             </button>
 
-            {(players.length > 0 || rounds.length > 0) && (
+            {(players.length > 0 ||
+              rounds.length > 0 ||
+              roundRobinState.players.length > 0 ||
+              roundRobinState.phase !== "setup") && (
               <button
                 id="btn-trigger-reset-confirm"
                 onClick={() => setShowConfirmReset(true)}
-                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white/15 hover:bg-red-600 hover:border-red-500 active:scale-98 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer min-h-[36px]"
-                title={organization ? "Start New Session" : "Reset Board"}
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white/15 hover:bg-[#e2f13c] hover:text-[#3e6b39] hover:border-[#e2f13c] active:scale-98 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer min-h-[36px]"
+                title="Finish current session and start a new one"
               >
-                <RefreshCw className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">
-                  {organization ? "New Session" : "Reset Board"}
-                </span>
+                <Flag className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Finish Session</span>
               </button>
             )}
           </div>
@@ -2196,6 +2287,8 @@ export default function PickleballQueueGenerator() {
           isOrgSignedIn={Boolean(organization)}
           orgRoster={orgStandings}
           onOpenQrShare={() => setShowQrModal(true)}
+          onFinishSession={() => setShowConfirmReset(true)}
+          onPodiumReached={handleSyncRoundRobinPodium}
           onNotify={showToastNotification}
         />
       ) : appView === "org" && organization ? (
@@ -2204,18 +2297,12 @@ export default function PickleballQueueGenerator() {
           standings={orgStandings}
           hallOfFame={orgHallOfFame}
           sessions={orgSessions}
-          activeSessionPlayers={players}
           generatingAvatarIds={generatingAvatarIds}
           storageConfigured={capabilities.storageConfigured}
           onAddOrgPlayers={handleAddOrgPlayersFromHub}
           onRenameOrgPlayer={handleRenameOrgPlayer}
           onDeleteOrgPlayer={handleDeleteOrgPlayer}
           onUploadAvatar={handleUploadPlayerAvatar}
-          onToggleCheckIn={handleToggleCheckIn}
-          onCheckInMany={(ids) => {
-            const members = orgStandings.filter((m) => ids.includes(m.id));
-            checkInOrgMembers(members);
-          }}
           onUpdateOrgSettings={handleUpdateOrgSettings}
         />
       ) : (
@@ -2930,6 +3017,16 @@ export default function PickleballQueueGenerator() {
                         Add Court
                       </button>
                     </div>
+
+                    <button
+                      id="btn-queue-finish-session"
+                      type="button"
+                      onClick={() => setShowConfirmReset(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-[11px] font-black uppercase tracking-wide cursor-pointer shadow-2xs transition"
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      Finish Session
+                    </button>
                   </div>
                 </div>
 
@@ -4104,19 +4201,19 @@ export default function PickleballQueueGenerator() {
               exit={{ scale: 0.95, opacity: 0, y: 10 }}
               className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100"
             >
-              <div className="flex items-center gap-3 text-red-600 mb-4">
-                <div className="bg-red-50 p-2.5 rounded-2xl border border-red-100 shrink-0">
-                  <AlertTriangle className="w-6 h-6" />
+              <div className="flex items-center gap-3 text-[#3e6b39] mb-4">
+                <div className="bg-[#f0f4f0] p-2.5 rounded-2xl border border-[#3e6b39]/20 shrink-0">
+                  <Flag className="w-6 h-6" />
                 </div>
                 <h3 className="text-xl font-black text-slate-900 tracking-tight">
-                  {organization ? "Start New Session?" : "Clear Session?"}
+                  Finish Session?
                 </h3>
               </div>
 
               <p className="text-slate-500 text-sm leading-relaxed mb-6">
                 {organization
-                  ? "This archives the current queue session and opens a fresh board. Your Organization's Standings, Ranks, and Hall of Fame will be preserved."
-                  : "Are you absolutely sure? This action will permanently remove all players, partnerships, history stats, and generated matchup rounds."}
+                  ? "This finishes the current session (archiving it to Past Sessions if games were played) and opens a fresh board. Your Organization's Standings, Ranks, and Hall of Fame are preserved."
+                  : "This wraps up the current session and clears all players, matchups, and Round Robin progress so you can start fresh."}
               </p>
 
               <div className="flex gap-3 justify-end">
@@ -4130,9 +4227,10 @@ export default function PickleballQueueGenerator() {
                 <button
                   id="btn-confirm-reset"
                   onClick={handleResetAll}
-                  className="px-5 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-bold shadow-md transition cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-3 bg-[#3e6b39] hover:bg-[#31572d] text-white rounded-xl text-sm font-bold shadow-md transition cursor-pointer"
                 >
-                  {organization ? "Start New Session" : "Yes, Clear Everything"}
+                  <Flag className="w-4 h-4 text-[#e2f13c]" />
+                  Finish Session
                 </button>
               </div>
             </motion.div>

@@ -103,10 +103,26 @@ export async function syncSessionMatchResultsAndStats(params: {
     .where(eq(orgMatchResults.sessionId, params.sessionId));
 
   const validOrgPlayerRows = await db
-    .select({ id: orgPlayers.id })
+    .select({ id: orgPlayers.id, name: orgPlayers.name })
     .from(orgPlayers)
     .where(eq(orgPlayers.organizationId, params.organizationId));
   const validOrgIdSet = new Set(validOrgPlayerRows.map((r) => r.id));
+  const lowerNameToOrgId = new Map(
+    validOrgPlayerRows.map((r) => [r.name.trim().toLowerCase(), r.id]),
+  );
+
+  // Fallback mapping by exact case-insensitive name for players typed manually
+  for (const p of [
+    ...params.state.players,
+    ...(params.state.roundRobin?.players ?? []),
+  ]) {
+    if (!playerIdToOrgId.has(p.id)) {
+      const matched = lowerNameToOrgId.get(p.name.trim().toLowerCase());
+      if (matched) {
+        playerIdToOrgId.set(p.id, matched);
+      }
+    }
+  }
 
   // Build desired rows from decided courts in state.rounds
   const desiredRows: Array<{

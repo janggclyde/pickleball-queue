@@ -8,8 +8,10 @@ import {
   Check,
   Crown,
   Dices,
+  Flag,
   GitMerge,
   Info,
+  Pencil,
   Play,
   Plus,
   QrCode,
@@ -21,8 +23,9 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import type {
   OrgPlayerProfile,
   RoundRobinState,
@@ -40,6 +43,8 @@ import {
   generateRoundRobinSchedule,
   recordEliminationMatchWinner,
 } from "@/lib/round-robin";
+import { getValorantRank } from "@/lib/valorant";
+import { ValorantRankEmblem } from "./ValorantRankBadge";
 import { RoundRobinInfoModal } from "./RoundRobinInfoModal";
 
 interface RoundRobinPanelProps {
@@ -49,6 +54,8 @@ interface RoundRobinPanelProps {
   isOrgSignedIn: boolean;
   orgRoster: OrgPlayerProfile[];
   onOpenQrShare: () => void;
+  onFinishSession: () => void;
+  onPodiumReached?: (completedState: RoundRobinState) => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error" | "info") => void;
 }
 
@@ -71,11 +78,15 @@ export function RoundRobinPanel({
   isOrgSignedIn,
   orgRoster,
   onOpenQrShare,
+  onFinishSession,
+  onPodiumReached,
   onNotify,
 }: RoundRobinPanelProps) {
   const [playerInput, setPlayerInput] = useState("");
   const [showInfo, setShowInfo] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showPodiumModal, setShowPodiumModal] = useState(false);
+  const [syncingPodiumRanks, setSyncingPodiumRanks] = useState(false);
   const [swapSelection, setSwapSelection] = useState<SwapSelection | null>(
     null,
   );
@@ -86,8 +97,7 @@ export function RoundRobinPanel({
   >(null);
 
   const activePlayers = useMemo(
-    () =>
-      state.players.filter((p) => !state.withdrawnPlayerIds.includes(p.id)),
+    () => state.players.filter((p) => !state.withdrawnPlayerIds.includes(p.id)),
     [state.players, state.withdrawnPlayerIds],
   );
 
@@ -197,7 +207,8 @@ export function RoundRobinPanel({
       state.players.map((p) => p.name.toLowerCase()),
     );
     const toAdd = queuePlayers.filter(
-      (qp) => !existingIds.has(qp.id) && !existingNames.has(qp.name.toLowerCase()),
+      (qp) =>
+        !existingIds.has(qp.id) && !existingNames.has(qp.name.toLowerCase()),
     );
     if (toAdd.length === 0) {
       onNotify("All Queue Board players are already added.", "info");
@@ -293,7 +304,8 @@ export function RoundRobinPanel({
     side: "A" | "B",
     raw: string,
   ) => {
-    const parsed = raw === "" ? undefined : Math.max(0, Number.parseInt(raw, 10) || 0);
+    const parsed =
+      raw === "" ? undefined : Math.max(0, Number.parseInt(raw, 10) || 0);
     const nextRounds = state.rounds.map((r) => {
       if (r.id !== roundId) return r;
       return {
@@ -303,7 +315,11 @@ export function RoundRobinPanel({
           const nextA = side === "A" ? parsed : c.scoreA;
           const nextB = side === "B" ? parsed : c.scoreB;
           let nextWinner = c.winner;
-          if (typeof nextA === "number" && typeof nextB === "number" && nextA !== nextB) {
+          if (
+            typeof nextA === "number" &&
+            typeof nextB === "number" &&
+            nextA !== nextB
+          ) {
             nextWinner = nextA > nextB ? "teamA" : "teamB";
           }
           return { ...c, scoreA: nextA, scoreB: nextB, winner: nextWinner };
@@ -533,6 +549,22 @@ export function RoundRobinPanel({
   // ==========================================
   // ELIMINATION HANDLERS
   // ==========================================
+  const triggerPodiumRankSync = async (completedState: RoundRobinState) => {
+    if (
+      !isOrgSignedIn ||
+      !completedState.countTowardOrgStats ||
+      !onPodiumReached
+    ) {
+      return;
+    }
+    setSyncingPodiumRanks(true);
+    try {
+      await onPodiumReached(completedState);
+    } finally {
+      setSyncingPodiumRanks(false);
+    }
+  };
+
   const handleRecordElimWinner = (
     matchId: string,
     side: "teamA" | "teamB",
@@ -546,16 +578,19 @@ export function RoundRobinPanel({
       scoreA,
       scoreB,
     );
-    onChange({
+    const nextState: RoundRobinState = {
       ...state,
       phase: res.isComplete ? "completed" : "elimination",
       eliminationMatches: res.matches,
       championTeamId: res.championTeamId,
       runnerUpTeamId: res.runnerUpTeamId,
       thirdPlaceTeamId: res.thirdPlaceTeamId,
-    });
+    };
+    onChange(nextState);
     if (res.isComplete) {
+      setShowPodiumModal(true);
       onNotify("Tournament complete! Champions crowned!", "success");
+      void triggerPodiumRankSync(nextState);
     }
   };
 
@@ -564,7 +599,8 @@ export function RoundRobinPanel({
     side: "A" | "B",
     raw: string,
   ) => {
-    const parsed = raw === "" ? undefined : Math.max(0, Number.parseInt(raw, 10) || 0);
+    const parsed =
+      raw === "" ? undefined : Math.max(0, Number.parseInt(raw, 10) || 0);
     const target = state.eliminationMatches.find((m) => m.id === matchId);
     if (!target) return;
     const nextA = side === "A" ? parsed : target.scoreA;
@@ -619,31 +655,175 @@ export function RoundRobinPanel({
 
   // Elimination team count options: 2 teams (Top 4), 4 teams (Top 8), 6 teams (Top 12), 8 teams (Top 16 cap), plus All Players (0)
   const eliminationTeamOptions = useMemo(() => {
-    const maxEven = Math.max(4, activePlayers.length - (activePlayers.length % 2));
+    const maxEven = Math.max(
+      4,
+      activePlayers.length - (activePlayers.length % 2),
+    );
     const presets = [4, 8, 12, 16].filter((n) => n <= Math.max(4, maxEven));
     if (presets.length === 0) presets.push(4);
     return presets;
   }, [activePlayers.length]);
 
   const effectiveQualifierCount = useMemo(() => {
-    const maxEven = Math.max(4, activePlayers.length - (activePlayers.length % 2));
+    const maxEven = Math.max(
+      4,
+      activePlayers.length - (activePlayers.length % 2),
+    );
     if (state.qualifierCount === 0) return maxEven;
     return Math.min(maxEven, 16, Math.max(4, state.qualifierCount));
   }, [activePlayers.length, state.qualifierCount]);
 
-  const phaseSteps = [
-    { id: "setup", label: "Setup", icon: Users },
-    { id: "round_robin", label: "Rounds", icon: Swords },
-    { id: "wildcard_pairing", label: "Wild Card", icon: Dices },
-    { id: "elimination", label: "Bracket", icon: GitMerge },
-    { id: "completed", label: "Podium", icon: Crown },
-  ] as const;
+  const hasWildCard = state.wildCardSlots > 0;
 
+  const phaseSteps = useMemo(() => {
+    const base = [
+      { id: "setup", label: "Setup", icon: Users },
+      { id: "round_robin", label: "Rounds", icon: Swords },
+    ];
+    if (hasWildCard) {
+      base.push({ id: "wildcard_pairing", label: "Wild Card", icon: Dices });
+    }
+    base.push(
+      { id: "elimination", label: "Bracket", icon: GitMerge },
+      { id: "completed", label: "Podium", icon: Crown },
+    );
+    return base;
+  }, [hasWildCard]);
+
+  const orgProfileById = useMemo(
+    () => new Map(orgRoster.map((m) => [m.id, m])),
+    [orgRoster],
+  );
+  const orgProfileByLowerName = useMemo(
+    () => new Map(orgRoster.map((m) => [m.name.trim().toLowerCase(), m])),
+    [orgRoster],
+  );
+
+  const buildPodiumPlayerCardProfile = (playerId: string): OrgPlayerProfile => {
+    const sessionPlayer = playerMap.get(playerId);
+    const standing = combinedStandings.find((s) => s.playerId === playerId);
+    const linkedOrg =
+      (sessionPlayer?.orgPlayerId
+        ? orgProfileById.get(sessionPlayer.orgPlayerId)
+        : undefined) ??
+      (sessionPlayer?.name
+        ? orgProfileByLowerName.get(sessionPlayer.name.trim().toLowerCase())
+        : undefined);
+
+    if (linkedOrg) {
+      return linkedOrg;
+    }
+
+    const wins = standing?.wins ?? 0;
+    const losses = standing?.losses ?? 0;
+    const gamesPlayed = standing?.gamesPlayed ?? 0;
+    const winRate = standing?.winRate ?? 0;
+    const derivedRr = Math.max(0, wins * 25 - losses * 15);
+
+    return {
+      id: playerId,
+      organizationId: "tournament",
+      name: sessionPlayer?.name || standing?.name || "Player",
+      wins,
+      losses,
+      gamesPlayed,
+      winRate,
+      rr: derivedRr,
+      peakRr: derivedRr,
+      winStreak: wins,
+      avatarUrl: null,
+      createdAt: new Date().toISOString(),
+    };
+  };
+
+  const topFiveStatLeaders = useMemo(
+    () => combinedStandings.filter((s) => s.gamesPlayed > 0).slice(0, 5),
+    [combinedStandings],
+  );
+
+  const championTeam = useMemo(
+    () => (state.championTeamId ? teamById.get(state.championTeamId) : null),
+    [state.championTeamId, teamById],
+  );
+
+  const renderPodiumPlayer = (params: {
+    profile: OrgPlayerProfile;
+    placeLabel: string;
+    statsLabel: string;
+    highlight?: boolean;
+  }) => {
+    const { profile, placeLabel, statsLabel, highlight = false } = params;
+    const rank = getValorantRank(profile.rr);
+    const initials = profile.name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((s) => s[0]?.toUpperCase() || "")
+      .join("");
+
+    return (
+      <div className="flex flex-col items-center text-center min-w-0 w-full select-none">
+        {/* Image with Rank Emblem overlay */}
+        <div className="relative">
+          <div
+            className={`${
+              highlight
+                ? "w-14 h-14 sm:w-20 sm:h-20 ring-2 ring-[#e2f13c]"
+                : "w-11 h-11 sm:w-16 sm:h-16"
+            } rounded-full overflow-hidden border-2 ${rank.borderColor} bg-slate-900/90 shadow-lg flex items-center justify-center`}
+          >
+            {profile.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profile.avatarUrl}
+                alt={profile.name}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span className="font-black text-sm sm:text-xl text-white/90">
+                {initials || "?"}
+              </span>
+            )}
+          </div>
+          <div className="absolute -bottom-1 -right-1 drop-shadow">
+            <ValorantRankEmblem rr={profile.rr} size="sm" />
+          </div>
+        </div>
+
+        {/* Name */}
+        <div className="mt-2 text-[11px] sm:text-sm font-black text-white leading-tight truncate max-w-full px-0.5">
+          {profile.name}
+        </div>
+
+        {/* Rank */}
+        <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-white/75 truncate max-w-full">
+          {rank.label}
+        </div>
+
+        {/* Stats */}
+        <div className="mt-0.5 text-[10px] sm:text-xs font-mono font-black text-[#e2f13c] truncate max-w-full">
+          {statsLabel}
+        </div>
+
+        {/* Place (when shown outside pedestal) */}
+        {placeLabel && (
+          <div className="mt-0.5 text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-white/80">
+            {placeLabel}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const effectivePhaseForTimeline =
+    !hasWildCard && state.phase === "wildcard_pairing"
+      ? "elimination"
+      : state.phase;
   const currentPhaseIdx = Math.max(
     0,
-    phaseSteps.findIndex((p) => p.id === state.phase),
+    phaseSteps.findIndex((p) => p.id === effectivePhaseForTimeline),
   );
-  const timelinePercent = (currentPhaseIdx / (phaseSteps.length - 1)) * 100;
+  // Seamless line spans from first phase to completed (100%)
+  const timelinePercent = ((currentPhaseIdx + 1) / phaseSteps.length) * 100;
 
   return (
     <div className="space-y-6 pb-24">
@@ -688,6 +868,16 @@ export function RoundRobinPanel({
               <QrCode className="w-4 h-4" />
               QR Share
             </button>
+            {(state.players.length > 0 || state.phase !== "setup") && (
+              <button
+                type="button"
+                onClick={onFinishSession}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-xs font-black uppercase tracking-wide cursor-pointer shadow-2xs"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                Finish Session
+              </button>
+            )}
             {state.phase !== "setup" && (
               <button
                 type="button"
@@ -765,7 +955,9 @@ export function RoundRobinPanel({
                             : "bg-white text-slate-700 border border-slate-200 hover:border-[#3e6b39]"
                         }`}
                       >
-                        {checked && <Check className="w-3 h-3 text-[#e2f13c]" />}
+                        {checked && (
+                          <Check className="w-3 h-3 text-[#e2f13c]" />
+                        )}
                         {member.name}
                       </button>
                     );
@@ -934,8 +1126,8 @@ export function RoundRobinPanel({
                     </option>
                   ))}
                   <option value={0}>
-                    All Players ({Math.floor(Math.max(4, activePlayers.length) / 2)}{" "}
-                    Teams)
+                    All Players (
+                    {Math.floor(Math.max(4, activePlayers.length) / 2)} Teams)
                   </option>
                 </select>
               </div>
@@ -984,7 +1176,8 @@ export function RoundRobinPanel({
                       Count Toward Org RR &amp; Standings
                     </div>
                     <div className="text-[10px] text-slate-500">
-                      Syncs Round Robin + Elimination wins to your club leaderboard
+                      Syncs Round Robin + Elimination wins to your club
+                      leaderboard
                     </div>
                   </div>
                   <input
@@ -1009,7 +1202,7 @@ export function RoundRobinPanel({
               className="w-full py-3.5 rounded-2xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border-2 border-[#3e6b39] text-sm font-black uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shadow-sm"
             >
               <Play className="w-4 h-4 fill-current" />
-              Generate Round Robin Schedule
+              Generate Round Robin
             </button>
           </div>
         </div>
@@ -1044,7 +1237,8 @@ export function RoundRobinPanel({
                   onClick={() => setSwapSelection(null)}
                   className="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 font-extrabold cursor-pointer"
                 >
-                  Tap another player in Round {swapSelection.roundId} to swap (Cancel)
+                  Tap another player in Round {swapSelection.roundId} to swap
+                  (Cancel)
                 </button>
               )}
             </div>
@@ -1052,8 +1246,12 @@ export function RoundRobinPanel({
             {/* Rounds List */}
             <div className="space-y-4">
               {state.rounds.map((round) => {
-                const isRoundPlayed = round.courts.some((c) => Boolean(c.winner));
-                const isRoundDone = round.courts.every((c) => Boolean(c.winner));
+                const isRoundPlayed = round.courts.some((c) =>
+                  Boolean(c.winner),
+                );
+                const isRoundDone = round.courts.every((c) =>
+                  Boolean(c.winner),
+                );
                 const isUpNext = round.id === activeRoundId && !isRoundDone;
 
                 return (
@@ -1322,7 +1520,9 @@ export function RoundRobinPanel({
                 <span className="text-[11px] font-bold text-slate-400">
                   {state.qualifierCount === 0
                     ? `All (${effectiveQualifierCount / 2} teams)`
-                    : `${effectiveQualifierCount / 2} teams • ${state.wildCardSlots} WC`}
+                    : hasWildCard
+                      ? `${effectiveQualifierCount / 2} teams • ${state.wildCardSlots} WC`
+                      : `${effectiveQualifierCount / 2} teams`}
                 </span>
               </div>
 
@@ -1345,7 +1545,11 @@ export function RoundRobinPanel({
                       {showCutoffLine && (
                         <div className="flex items-center gap-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-600">
                           <div className="flex-1 border-t border-dashed border-amber-300" />
-                          <span>Wild Card Pool Below</span>
+                          <span>
+                            {hasWildCard
+                              ? "Wild Card Pool Below"
+                              : "Elimination Cut-Off"}
+                          </span>
                           <div className="flex-1 border-t border-dashed border-amber-300" />
                         </div>
                       )}
@@ -1378,7 +1582,9 @@ export function RoundRobinPanel({
                                   : "text-red-500"
                               }`}
                             >
-                              {row.pointDiff > 0 ? `+${row.pointDiff}` : row.pointDiff}
+                              {row.pointDiff > 0
+                                ? `+${row.pointDiff}`
+                                : row.pointDiff}
                             </span>
                           )}
                           <button
@@ -1410,10 +1616,18 @@ export function RoundRobinPanel({
                     : "bg-[#3e6b39] hover:bg-[#335a2f] text-white"
                 }`}
               >
-                <Dices className="w-4 h-4" />
-                {completedMatches === totalMatches && totalMatches > 0
-                  ? "Draw Wild Card & Enter Elimination"
-                  : "Proceed to Wild Card & Elimination"}
+                {hasWildCard ? (
+                  <Dices className="w-4 h-4" />
+                ) : (
+                  <Shuffle className="w-4 h-4" />
+                )}
+                {hasWildCard
+                  ? completedMatches === totalMatches && totalMatches > 0
+                    ? "Draw Wild Card & Enter Elimination"
+                    : "Proceed to Wild Card & Elimination"
+                  : completedMatches === totalMatches && totalMatches > 0
+                    ? "Pair Teams & Enter Elimination"
+                    : "Proceed to Elimination Pairing"}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -1426,21 +1640,29 @@ export function RoundRobinPanel({
          ========================================== */}
       {state.phase === "wildcard_pairing" && (
         <div className="space-y-6">
-          {/* Wild Card Spotlight */}
+          {/* Wild Card / Team Pairing Spotlight */}
           <div className="bg-gradient-to-br from-[#233d20] via-[#3e6b39] to-[#1d341a] text-white rounded-3xl p-5 sm:p-6 shadow-lg space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-[#e2f13c]">
-                  <Dices className="w-4 h-4" />
-                  Wild Card &amp; Balanced Random Pairing
+                  {hasWildCard ? (
+                    <Dices className="w-4 h-4" />
+                  ) : (
+                    <Shuffle className="w-4 h-4" />
+                  )}
+                  {hasWildCard
+                    ? "Wild Card & Balanced Random Pairing"
+                    : "Balanced Random Team Pairing"}
                 </span>
                 <h3 className="text-xl font-black mt-1">
                   {state.wildCardPlayerIds.length > 0
                     ? `Wild Card Drawn: ${state.wildCardPlayerIds.map(resolveName).join(", ")}!`
-                    : "Everyone Qualified — Adaptive Bracket Ready!"}
+                    : hasWildCard
+                      ? "Everyone Qualified — Adaptive Bracket Ready!"
+                      : "Balanced Elimination Teams Ready!"}
                 </h3>
                 <p className="text-xs text-white/80 mt-0.5">
-                  {state.wildCardPlayerIds.length > 0
+                  {state.wildCardPlayerIds.length > 0 || !hasWildCard
                     ? "Qualifiers are split into Top Half + Bottom Half by W/L record and randomly paired so every team is fair."
                     : "All active players fit into Elimination. Top seeds receive automatic 1st-round Byes if needed."}
                 </p>
@@ -1572,61 +1794,10 @@ export function RoundRobinPanel({
       )}
 
       {/* ==========================================
-          PHASE 4 & 5: ELIMINATION BRACKET + PODIUM
+          PHASE 4 & 5: ELIMINATION BRACKET
          ========================================== */}
       {(state.phase === "elimination" || state.phase === "completed") && (
         <div className="space-y-6">
-          {/* Champion Podium Banner */}
-          {state.phase === "completed" && state.championTeamId && (
-            <div className="bg-gradient-to-br from-[#1f361c] via-[#3e6b39] to-[#1b3019] text-white rounded-3xl p-6 shadow-xl border-2 border-[#e2f13c] space-y-4">
-              <div className="flex items-center gap-2 text-[#e2f13c] text-xs font-black uppercase tracking-widest">
-                <Crown className="w-5 h-5" />
-                Tournament Champions
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {[
-                  {
-                    place: "1st Place 🏆",
-                    teamId: state.championTeamId,
-                    accent: "bg-[#e2f13c] text-[#3e6b39]",
-                  },
-                  {
-                    place: "2nd Place 🥈",
-                    teamId: state.runnerUpTeamId,
-                    accent: "bg-white/15 text-white",
-                  },
-                  {
-                    place: "3rd Place 🥉",
-                    teamId: state.thirdPlaceTeamId,
-                    accent: "bg-white/10 text-white",
-                  },
-                ]
-                  .filter((p) => Boolean(p.teamId))
-                  .map((p) => {
-                    const team = teamById.get(p.teamId!);
-                    if (!team) return null;
-                    return (
-                      <div
-                        key={p.place}
-                        className={`rounded-2xl p-4 ${p.accent} space-y-1`}
-                      >
-                        <div className="text-[11px] font-black uppercase opacity-80">
-                          {p.place}
-                        </div>
-                        <div className="text-lg font-black">
-                          {team.name} {team.hasWildCard ? "✨" : ""}
-                        </div>
-                        <div className="text-[11px] font-bold opacity-80">
-                          Seed #{team.seed}
-                          {team.hasWildCard ? " • Wild Card Run!" : ""}
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-            </div>
-          )}
-
           {/* Bracket Columns */}
           <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 card-shadow space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1634,9 +1805,25 @@ export function RoundRobinPanel({
                 <GitMerge className="w-5 h-5 text-[#3e6b39]" />
                 Elimination Bracket
               </h3>
-              <span className="text-xs text-slate-500">
-                Advancing teams play more rounds &amp; build final stats!
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {state.phase === "completed" && state.championTeamId ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPodiumModal(true);
+                      void triggerPodiumRankSync(state);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-xs font-black uppercase tracking-wide cursor-pointer shadow-xs"
+                  >
+                    <Crown className="w-4 h-4" />
+                    View Podium
+                  </button>
+                ) : (
+                  <span className="text-xs text-slate-500">
+                    Advancing teams play more rounds &amp; build final stats!
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="overflow-x-auto pb-2">
@@ -1668,9 +1855,7 @@ export function RoundRobinPanel({
                               <span>
                                 {match.isBye ? "Auto Bye" : match.roundLabel}
                               </span>
-                              {match.winnerTeamId && (
-                                <span>Decided ✓</span>
-                              )}
+                              {match.winnerTeamId && <span>Decided ✓</span>}
                             </div>
 
                             {(["teamA", "teamB"] as const).map((side) => {
@@ -1872,91 +2057,276 @@ export function RoundRobinPanel({
         </div>
       )}
 
-      {/* Sticky Animated Bottom Progress Timeline */}
+      {/* Sticky Seamless Animated Bottom Progress Line */}
       <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.08)]">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3">
-          <div className="relative">
-            {/* Background Track */}
-            <div className="absolute top-3.5 left-5 right-5 h-1 bg-slate-200 rounded-full overflow-hidden">
-              <motion.div
-                className="h-full bg-gradient-to-r from-[#3e6b39] via-[#4f8449] to-[#a7c428] rounded-full"
-                initial={false}
-                animate={{ width: `${timelinePercent}%` }}
-                transition={{ type: "spring", stiffness: 180, damping: 24 }}
-              />
-            </div>
+        {/* Continuous Full-Width Seamless Progress Line */}
+        <div className="relative h-1.5 w-full bg-slate-200/90 overflow-hidden">
+          <motion.div
+            className="relative h-full bg-gradient-to-r from-[#3e6b39] via-[#558c4e] to-[#c7dd2e] overflow-hidden"
+            initial={false}
+            animate={{ width: `${timelinePercent}%` }}
+            transition={{ type: "spring", stiffness: 120, damping: 22 }}
+          >
+            {/* Smooth continuous light glide along the active line */}
+            <motion.div
+              className="absolute inset-y-0 w-28 bg-gradient-to-r from-transparent via-white/55 to-transparent"
+              animate={{ x: ["-120%", "520%"] }}
+              transition={{
+                duration: 2.2,
+                repeat: Infinity,
+                ease: "linear",
+              }}
+            />
+          </motion.div>
+        </div>
 
-            {/* Timeline Step Nodes */}
-            <div className="relative flex items-center justify-between">
-              {phaseSteps.map((step, idx) => {
-                const Icon = step.icon;
-                const done = idx < currentPhaseIdx;
-                const active = idx === currentPhaseIdx;
-                return (
-                  <div
-                    key={step.id}
-                    className="flex flex-col items-center gap-1 min-w-[48px]"
+        <div className="max-w-4xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5">
+          <div
+            className="grid gap-1"
+            style={{
+              gridTemplateColumns: `repeat(${phaseSteps.length}, minmax(0, 1fr))`,
+            }}
+          >
+            {phaseSteps.map((step, idx) => {
+              const Icon = step.icon;
+              const done = idx < currentPhaseIdx;
+              const active = idx === currentPhaseIdx;
+              return (
+                <div
+                  key={step.id}
+                  className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-0.5"
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors duration-300 ${
+                      active
+                        ? "bg-[#3e6b39] text-[#e2f13c]"
+                        : done
+                          ? "bg-[#3e6b39]/15 text-[#3e6b39]"
+                          : "bg-slate-100 text-slate-400"
+                    }`}
                   >
-                    <motion.div
-                      initial={false}
-                      animate={{
-                        scale: active ? 1.15 : 1,
-                      }}
-                      transition={{
-                        type: "spring",
-                        stiffness: 320,
-                        damping: 20,
-                      }}
-                      className={`relative w-7 h-7 rounded-full flex items-center justify-center border-2 transition-colors ${
-                        active
-                          ? "bg-[#3e6b39] border-[#e2f13c] text-[#e2f13c] shadow-md"
-                          : done
-                            ? "bg-[#3e6b39] border-[#3e6b39] text-white"
-                            : "bg-white border-slate-300 text-slate-400"
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="rr-timeline-pulse"
-                          className="absolute -inset-1 rounded-full border-2 border-[#3e6b39]/35 pointer-events-none"
-                          animate={{ scale: [1, 1.25, 1], opacity: [0.8, 0, 0.8] }}
-                          transition={{
-                            duration: 2,
-                            repeat: Infinity,
-                            ease: "easeInOut",
-                          }}
-                        />
-                      )}
-                      {done ? (
-                        <Check className="w-3.5 h-3.5 stroke-[3]" />
-                      ) : (
-                        <Icon className="w-3.5 h-3.5" />
-                      )}
-                    </motion.div>
-                    <span
-                      className={`text-[10px] sm:text-[11px] font-extrabold leading-none tracking-tight ${
-                        active
-                          ? "text-[#3e6b39]"
-                          : done
-                            ? "text-slate-700"
-                            : "text-slate-400"
-                      }`}
-                    >
-                      {step.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+                    {done ? (
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    ) : (
+                      <Icon className="w-3 h-3" />
+                    )}
+                  </span>
+                  <span
+                    className={`text-[10px] sm:text-xs font-extrabold leading-none tracking-tight transition-colors duration-300 ${
+                      active
+                        ? "text-[#3e6b39]"
+                        : done
+                          ? "text-slate-700"
+                          : "text-slate-400"
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
 
+      {/* Elimination Podium Modal with Top 5 Stats + Elimination Winner */}
+      <AnimatePresence>
+        {showPodiumModal &&
+          state.phase === "completed" &&
+          (topFiveStatLeaders.length > 0 || Boolean(championTeam)) && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs"
+              onClick={() => setShowPodiumModal(false)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 16 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 10 }}
+                transition={{ type: "spring", stiffness: 260, damping: 24 }}
+                className="bg-gradient-to-b from-[#1d341a] via-[#274623] to-[#172815] text-white rounded-3xl w-full max-w-6xl max-h-[92vh] flex flex-col border-2 border-[#e2f13c] shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Modal Header */}
+                <div className="px-5 py-4 bg-black/25 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-[#e2f13c] text-[#3e6b39] flex items-center justify-center shrink-0 shadow-md">
+                      <Crown className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-[#e2f13c]">
+                          Tournament Complete
+                        </span>
+                        {isOrgSignedIn && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                              state.countTowardOrgStats
+                                ? "bg-emerald-500/25 text-emerald-200 border border-emerald-400/40"
+                                : "bg-white/10 text-white/65 border border-white/15"
+                            }`}
+                          >
+                            {state.countTowardOrgStats
+                              ? syncingPodiumRanks
+                                ? "Updating Ranks..."
+                                : "Ranks Updated ✓"
+                              : "Org Ranks Off"}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-lg sm:text-xl font-black leading-tight truncate">
+                        Tournament Podium &amp; Top Stats
+                      </h3>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPodiumModal(false)}
+                    className="p-2 rounded-xl hover:bg-white/15 text-white/80 hover:text-white cursor-pointer"
+                    aria-label="Close Podium"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Podium Body: All 5 Top Stat Leaders in one horizontal podium + Elimination Winner below */}
+                <div className="p-4 sm:p-6 overflow-y-auto space-y-6">
+                  {/* SECTION 1: TOP 5 PLAYERS WITH MOST STATS (ALL 5 FIT IN ONE SCREEN) */}
+                  {topFiveStatLeaders.length > 0 && (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Award className="w-5 h-5 text-[#e2f13c]" />
+                          <h4 className="text-sm sm:text-base font-black uppercase tracking-wider text-white">
+                            Top {topFiveStatLeaders.length} Players &bull; Most
+                            Stats
+                          </h4>
+                        </div>
+                        <span className="text-[11px] font-semibold text-white/70">
+                          Combined Round Robin + Elimination
+                        </span>
+                      </div>
+
+                      {/* 5-Column Horizontal Stepped Podium (no cards, fits in one view) */}
+                      <div
+                        className="grid items-end gap-1.5 sm:gap-3 pt-2"
+                        style={{
+                          gridTemplateColumns: `repeat(${topFiveStatLeaders.length}, minmax(0, 1fr))`,
+                        }}
+                      >
+                        {topFiveStatLeaders.map((row, idx) => {
+                          const profile = buildPodiumPlayerCardProfile(
+                            row.playerId,
+                          );
+                          const pedestalStyle =
+                            idx === 0
+                              ? "h-16 sm:h-20 bg-gradient-to-t from-amber-500/80 to-[#e2f13c] text-[#233d20] border-[#e2f13c]"
+                              : idx === 1
+                                ? "h-12 sm:h-15 bg-gradient-to-t from-slate-400/70 to-slate-200 text-slate-900 border-slate-200/80"
+                                : idx === 2
+                                  ? "h-10 sm:h-12 bg-gradient-to-t from-amber-800/80 to-amber-500/90 text-white border-amber-400/70"
+                                  : idx === 3
+                                    ? "h-8 sm:h-9 bg-white/15 text-white/90 border-white/25"
+                                    : "h-6 sm:h-7 bg-white/10 text-white/80 border-white/20";
+
+                          return (
+                            <div
+                              key={row.playerId}
+                              className="flex flex-col items-center gap-2 min-w-0"
+                            >
+                              {renderPodiumPlayer({
+                                profile,
+                                placeLabel: "",
+                                statsLabel: `${row.wins}W-${row.losses}L`,
+                                highlight: idx === 0,
+                              })}
+                              {/* Stepped Podium Pedestal */}
+                              <div
+                                className={`w-full rounded-t-xl border-x border-t flex items-center justify-center font-black text-[10px] sm:text-xs uppercase tracking-wider shadow-inner ${pedestalStyle}`}
+                              >
+                                {idx === 0
+                                  ? "1st 🏆"
+                                  : idx === 1
+                                    ? "2nd 🥈"
+                                    : idx === 2
+                                      ? "3rd 🥉"
+                                      : `${idx + 1}th`}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* SECTION 2: ELIMINATION ROUND WINNER */}
+                  {championTeam && (
+                    <div className="pt-5 border-t border-white/15 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="px-3 py-1 rounded-xl bg-[#e2f13c] text-[#3e6b39] text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5">
+                          <Crown className="w-3.5 h-3.5" />
+                          Elimination Round Winner
+                        </span>
+                        <span className="text-xs sm:text-sm font-black text-white">
+                          {championTeam.name}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4 sm:gap-8 max-w-md mx-auto">
+                        {championTeam.playerIds.map((pid) => {
+                          const profile = buildPodiumPlayerCardProfile(pid);
+                          const st = combinedStandings.find(
+                            (s) => s.playerId === pid,
+                          );
+                          return (
+                            <div key={pid} className="min-w-0">
+                              {renderPodiumPlayer({
+                                profile,
+                                placeLabel: "1st 🏆 Champion",
+                                statsLabel: st
+                                  ? `${st.wins}W-${st.losses}L`
+                                  : `${profile.wins}W-${profile.losses}L`,
+                                highlight: true,
+                              })}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Modal Footer Actions: Edit + Finish Tournament */}
+                <div className="px-5 py-4 bg-black/30 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowPodiumModal(false)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPodiumModal(false);
+                      onFinishSession();
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] text-xs font-black uppercase tracking-wide cursor-pointer shadow-md"
+                  >
+                    <Flag className="w-4 h-4" />
+                    Finish Tournament
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+      </AnimatePresence>
+
       {/* Info & Simulation Modal */}
-      <RoundRobinInfoModal
-        open={showInfo}
-        onClose={() => setShowInfo(false)}
-      />
+      <RoundRobinInfoModal open={showInfo} onClose={() => setShowInfo(false)} />
 
       {/* Reset Confirm Modal */}
       {showResetConfirm && (
