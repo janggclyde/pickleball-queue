@@ -8,6 +8,7 @@ import {
   getAuthenticatedOrgId,
   getOrCreateGuestToken,
 } from "@/lib/auth";
+import { getSessionActivityStats } from "@/lib/org-stats";
 import type { QueueState, SessionPlayer } from "@/lib/types";
 
 export async function POST(req: Request) {
@@ -35,16 +36,38 @@ export async function POST(req: Request) {
       })}`;
 
     if (orgId) {
-      // Archive current active sessions for this org (preserving orgMatchResults & history)
-      await db
-        .update(queueSessions)
-        .set({ status: "archived", updatedAt: now })
+      // Archive active sessions that have players & games played; delete empty ones so 0-player / 0-game sessions are never recorded
+      const activeSessions = await db
+        .select()
+        .from(queueSessions)
         .where(
           and(
             eq(queueSessions.organizationId, orgId),
             eq(queueSessions.status, "active"),
           ),
         );
+
+      const toArchiveIds: string[] = [];
+      const toDeleteIds: string[] = [];
+      for (const s of activeSessions) {
+        if (getSessionActivityStats(s.stateJson).hasRecordedActivity) {
+          toArchiveIds.push(s.id);
+        } else {
+          toDeleteIds.push(s.id);
+        }
+      }
+
+      if (toArchiveIds.length > 0) {
+        await db
+          .update(queueSessions)
+          .set({ status: "archived", updatedAt: now })
+          .where(inArray(queueSessions.id, toArchiveIds));
+      }
+      if (toDeleteIds.length > 0) {
+        await db
+          .delete(queueSessions)
+          .where(inArray(queueSessions.id, toDeleteIds));
+      }
 
       let initialPlayers: SessionPlayer[] = [];
       if (Array.isArray(body.orgPlayerIds) && body.orgPlayerIds.length > 0) {
@@ -101,15 +124,37 @@ export async function POST(req: Request) {
 
     // Guest mode
     const guest = await getOrCreateGuestToken();
-    await db
-      .update(queueSessions)
-      .set({ status: "archived", updatedAt: now })
+    const activeGuestSessions = await db
+      .select()
+      .from(queueSessions)
       .where(
         and(
           eq(queueSessions.guestToken, guest.token),
           eq(queueSessions.status, "active"),
         ),
       );
+
+    const guestArchiveIds: string[] = [];
+    const guestDeleteIds: string[] = [];
+    for (const s of activeGuestSessions) {
+      if (getSessionActivityStats(s.stateJson).hasRecordedActivity) {
+        guestArchiveIds.push(s.id);
+      } else {
+        guestDeleteIds.push(s.id);
+      }
+    }
+
+    if (guestArchiveIds.length > 0) {
+      await db
+        .update(queueSessions)
+        .set({ status: "archived", updatedAt: now })
+        .where(inArray(queueSessions.id, guestArchiveIds));
+    }
+    if (guestDeleteIds.length > 0) {
+      await db
+        .delete(queueSessions)
+        .where(inArray(queueSessions.id, guestDeleteIds));
+    }
 
     const emptyState: QueueState = {
       players: [],

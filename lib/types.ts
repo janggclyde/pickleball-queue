@@ -28,6 +28,77 @@ export interface SlotDetails {
   slotIndex: number;
 }
 
+export type RoundRobinPhase =
+  | "setup"
+  | "round_robin"
+  | "wildcard_pairing"
+  | "elimination"
+  | "completed";
+
+export interface RoundRobinMatch {
+  id: number;
+  teamA: [string, string];
+  teamB: [string, string];
+  winner?: "teamA" | "teamB";
+  scoreA?: number;
+  scoreB?: number;
+}
+
+export interface RoundRobinRound {
+  id: number;
+  courts: RoundRobinMatch[];
+  sittingOut: string[];
+}
+
+export interface EliminationTeam {
+  id: string;
+  name: string;
+  playerIds: [string, string];
+  seed: number;
+  combinedWins: number;
+  hasWildCard: boolean;
+  wildCardPlayerIds: string[];
+}
+
+export interface EliminationMatch {
+  id: string;
+  roundIndex: number; // 0..N-1 for main bracket, -1 for 3rd place
+  roundLabel: string;
+  matchIndex: number;
+  teamAId: string | null;
+  teamBId: string | null;
+  winnerTeamId?: string;
+  scoreA?: number;
+  scoreB?: number;
+  isBye?: boolean;
+  isBronze?: boolean;
+  nextMatchId?: string;
+  nextMatchSlot?: "teamAId" | "teamBId";
+  loserNextMatchId?: string;
+  loserNextMatchSlot?: "teamAId" | "teamBId";
+}
+
+export interface RoundRobinState {
+  phase: RoundRobinPhase;
+  players: SessionPlayer[];
+  withdrawnPlayerIds: string[];
+  courtCount: number;
+  totalRounds: number;
+  countTowardOrgStats: boolean;
+  includeBronzeMatch: boolean;
+  qualifierCount: number;
+  wildCardSlots: number;
+  wildCardMode: "lucky_draw" | "bye_or_comeback";
+  rounds: RoundRobinRound[];
+  directQualifierIds: string[];
+  wildCardPlayerIds: string[];
+  eliminationTeams: EliminationTeam[];
+  eliminationMatches: EliminationMatch[];
+  championTeamId?: string;
+  runnerUpTeamId?: string;
+  thirdPlaceTeamId?: string;
+}
+
 export interface QueueState {
   players: SessionPlayer[];
   lockedPairs: LockedPair[];
@@ -37,6 +108,7 @@ export interface QueueState {
   discriminatedIds: string[];
   allowDiscriminationMixups: boolean;
   departedPlayerNames: Record<string, string>;
+  roundRobin?: RoundRobinState;
 }
 
 export interface OrgSummary {
@@ -71,4 +143,5 @@ export interface SessionSummary {
   updatedAt: string;
   playerCount: number;
   roundCount: number;
+  gamesPlayed?: number;
 }

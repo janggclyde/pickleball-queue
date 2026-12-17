@@ -43,6 +43,9 @@ function normalizeState(raw: Partial<QueueState> | null | undefined): QueueState
       raw?.departedPlayerNames && typeof raw.departedPlayerNames === "object"
         ? raw.departedPlayerNames
         : {},
+    ...(raw?.roundRobin && typeof raw.roundRobin === "object"
+      ? { roundRobin: raw.roundRobin }
+      : {}),
   };
 }
 

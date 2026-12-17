@@ -10,6 +10,48 @@ import {
 } from "@/lib/valorant";
 import type { OrgPlayerProfile } from "@/lib/types";
 
+export function getSessionActivityStats(
+  state: QueueState | null | undefined,
+): {
+  playerCount: number;
+  roundCount: number;
+  gamesPlayed: number;
+  hasRecordedActivity: boolean;
+} {
+  const queuePlayers = state?.players?.length ?? 0;
+  const rrPlayers = state?.roundRobin?.players?.length ?? 0;
+  const playerCount = Math.max(queuePlayers, rrPlayers);
+
+  const queueRounds = state?.rounds ?? [];
+  const rrRounds = state?.roundRobin?.rounds ?? [];
+  const elimMatches = state?.roundRobin?.eliminationMatches ?? [];
+
+  let gamesPlayed = 0;
+  for (const r of queueRounds) {
+    for (const c of r.courts ?? []) {
+      if (c.winner === "teamA" || c.winner === "teamB") gamesPlayed += 1;
+    }
+  }
+  for (const r of rrRounds) {
+    for (const c of r.courts ?? []) {
+      if (c.winner === "teamA" || c.winner === "teamB") gamesPlayed += 1;
+    }
+  }
+  for (const m of elimMatches) {
+    if (!m.isBye && m.winnerTeamId && m.teamAId && m.teamBId) {
+      gamesPlayed += 1;
+    }
+  }
+
+  const roundCount = queueRounds.length + rrRounds.length;
+  return {
+    playerCount,
+    roundCount,
+    gamesPlayed,
+    hasRecordedActivity: playerCount > 0 && gamesPlayed > 0,
+  };
+}
+
 export function toOrgPlayerProfile(
   row: typeof orgPlayers.$inferSelect,
 ): OrgPlayerProfile {
@@ -43,6 +85,13 @@ export async function syncSessionMatchResultsAndStats(params: {
   for (const p of params.state.players) {
     if (p.orgPlayerId) {
       playerIdToOrgId.set(p.id, p.orgPlayerId);
+    }
+  }
+  if (params.state.roundRobin?.players) {
+    for (const p of params.state.roundRobin.players) {
+      if (p.orgPlayerId) {
+        playerIdToOrgId.set(p.id, p.orgPlayerId);
+      }
     }
   }
 
@@ -102,6 +151,67 @@ export async function syncSessionMatchResultsAndStats(params: {
         });
       }
     }
+  }
+
+  // Optionally include Round Robin + Elimination matches when enabled by the organization
+  const rr = params.state.roundRobin;
+  if (rr && rr.countTowardOrgStats) {
+    const resolveOrgIds = (pids: string[]) =>
+      pids
+        .map((pid) => {
+          const mapped = playerIdToOrgId.get(pid);
+          if (mapped && validOrgIdSet.has(mapped)) return mapped;
+          if (validOrgIdSet.has(pid)) return pid;
+          return null;
+        })
+        .filter((id): id is string => Boolean(id));
+
+    for (const round of rr.rounds) {
+      for (const court of round.courts) {
+        if (court.winner !== "teamA" && court.winner !== "teamB") continue;
+        const winTeam = court.winner === "teamA" ? court.teamA : court.teamB;
+        const loseTeam = court.winner === "teamA" ? court.teamB : court.teamA;
+        const winnerOrgPlayerIds = resolveOrgIds(winTeam);
+        const loserOrgPlayerIds = resolveOrgIds(loseTeam);
+        if (winnerOrgPlayerIds.length > 0 || loserOrgPlayerIds.length > 0) {
+          desiredRows.push({
+            organizationId: params.organizationId,
+            sessionId: params.sessionId,
+            roundId: 10000 + round.id,
+            courtId: court.id,
+            winner: court.winner,
+            winnerOrgPlayerIds,
+            loserOrgPlayerIds,
+          });
+        }
+      }
+    }
+
+    const teamMap = new Map(rr.eliminationTeams.map((t) => [t.id, t]));
+    rr.eliminationMatches.forEach((match, idx) => {
+      if (match.isBye || !match.winnerTeamId || !match.teamAId || !match.teamBId) {
+        return;
+      }
+      const winTeam = teamMap.get(match.winnerTeamId);
+      const loseTeamId =
+        match.winnerTeamId === match.teamAId ? match.teamBId : match.teamAId;
+      const loseTeam = teamMap.get(loseTeamId);
+      if (!winTeam || !loseTeam) return;
+
+      const winnerOrgPlayerIds = resolveOrgIds(winTeam.playerIds);
+      const loserOrgPlayerIds = resolveOrgIds(loseTeam.playerIds);
+      if (winnerOrgPlayerIds.length > 0 || loserOrgPlayerIds.length > 0) {
+        desiredRows.push({
+          organizationId: params.organizationId,
+          sessionId: params.sessionId,
+          roundId: 20000 + idx + 1,
+          courtId: 1,
+          winner: match.winnerTeamId === match.teamAId ? "teamA" : "teamB",
+          winnerOrgPlayerIds,
+          loserOrgPlayerIds,
+        });
+      }
+    });
   }
 
   const affectedOrgPlayerIds = new Set<string>();

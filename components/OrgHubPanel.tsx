@@ -7,15 +7,15 @@ import {
   Crown,
   Flame,
   History,
+  KeyRound,
   Pencil,
-  Plus,
-  QrCode,
   Sparkles,
   Trash2,
   Trophy,
   UserCheck,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import type { HallOfFameSummary } from "@/lib/org-stats";
 import type {
@@ -45,9 +45,10 @@ interface OrgHubPanelProps {
   onUpdateOrgSettings: (updates: {
     name?: string;
     publicShareEnabled?: boolean;
-  }) => Promise<void>;
-  onOpenQrShare: () => void;
-  onStartNewSession: () => void;
+    email?: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export function OrgHubPanel({
@@ -65,8 +66,6 @@ export function OrgHubPanel({
   onToggleCheckIn,
   onCheckInMany,
   onUpdateOrgSettings,
-  onOpenQrShare,
-  onStartNewSession,
 }: OrgHubPanelProps) {
   const [subTab, setSubTab] = useState<
     "standings" | "hall_of_fame" | "roster" | "history"
@@ -79,11 +78,82 @@ export function OrgHubPanel({
   const [orgNameDraft, setOrgNameDraft] = useState(organization.name);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [playerNameDraft, setPlayerNameDraft] = useState("");
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [emailDraft, setEmailDraft] = useState(organization.email);
+  const [currentPasswordDraft, setCurrentPasswordDraft] = useState("");
+  const [newPasswordDraft, setNewPasswordDraft] = useState("");
+  const [confirmPasswordDraft, setConfirmPasswordDraft] = useState("");
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [savingAccount, setSavingAccount] = useState(false);
+
+  const openAccountSettings = () => {
+    setEmailDraft(organization.email);
+    setCurrentPasswordDraft("");
+    setNewPasswordDraft("");
+    setConfirmPasswordDraft("");
+    setAccountError(null);
+    setShowAccountModal(true);
+  };
+
+  const handleSaveAccountSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccountError(null);
+
+    const trimmedEmail = emailDraft.trim().toLowerCase();
+    const emailChanged = trimmedEmail !== organization.email.toLowerCase();
+    const passwordChanged = newPasswordDraft.length > 0;
+
+    if (!emailChanged && !passwordChanged) {
+      setAccountError("Enter a new email or a new password to update.");
+      return;
+    }
+    if (!currentPasswordDraft) {
+      setAccountError("Please enter your current password to confirm changes.");
+      return;
+    }
+    if (emailChanged && !trimmedEmail.includes("@")) {
+      setAccountError("Please enter a valid email address.");
+      return;
+    }
+    if (passwordChanged) {
+      if (newPasswordDraft.length < 6) {
+        setAccountError("New password must be at least 6 characters.");
+        return;
+      }
+      if (newPasswordDraft !== confirmPasswordDraft) {
+        setAccountError("New password and confirmation do not match.");
+        return;
+      }
+    }
+
+    setSavingAccount(true);
+    try {
+      const result = await onUpdateOrgSettings({
+        ...(emailChanged ? { email: trimmedEmail } : {}),
+        ...(passwordChanged ? { newPassword: newPasswordDraft } : {}),
+        currentPassword: currentPasswordDraft,
+      });
+      if (!result.ok) {
+        setAccountError(result.error || "Failed to update account settings.");
+        return;
+      }
+      setShowAccountModal(false);
+    } finally {
+      setSavingAccount(false);
+    }
+  };
 
   const checkedInOrgIds = new Set(
     activeSessionPlayers
       .map((p) => p.orgPlayerId)
       .filter((id): id is string => Boolean(id)),
+  );
+
+  const archivedSessions = sessions.filter(
+    (s) =>
+      s.status !== "active" &&
+      s.playerCount > 0 &&
+      (s.gamesPlayed ?? 0) > 0,
   );
 
   const sortedStandings = [...standings].sort((a, b) => {
@@ -166,22 +236,14 @@ export function OrgHubPanel({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={onOpenQrShare}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#f0f4f0] hover:bg-[#e3ebe3] text-[#3e6b39] border border-[#3e6b39]/20 text-xs font-bold cursor-pointer"
+            onClick={openAccountSettings}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold cursor-pointer"
           >
-            <QrCode className="w-4 h-4" />
-            QR Share
-          </button>
-          <button
-            type="button"
-            onClick={onStartNewSession}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-xs font-black uppercase tracking-wide cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            New Session
+            <KeyRound className="w-4 h-4" />
+            Account Settings
           </button>
         </div>
       </div>
@@ -198,7 +260,7 @@ export function OrgHubPanel({
           },
           {
             id: "history",
-            label: `Sessions (${sessions.length})`,
+            label: `Past Sessions (${archivedSessions.length})`,
             icon: History,
           },
         ].map((tab) => {
@@ -698,18 +760,32 @@ export function OrgHubPanel({
         </div>
       )}
 
-      {/* TAB 4: SESSION HISTORY */}
+      {/* TAB 4: PAST SESSIONS (ARCHIVED HISTORY ONLY) */}
       {subTab === "history" && (
         <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 card-shadow space-y-3">
-          <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-            <History className="w-5 h-5 text-[#3e6b39]" />
-            Queue Sessions History
-          </h3>
-          {sessions.length === 0 ? (
-            <p className="text-xs text-slate-500">No sessions recorded yet.</p>
+          <div>
+            <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+              <History className="w-5 h-5 text-[#3e6b39]" />
+              Past Sessions
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Archived sessions from previous play days. Your live session is on
+              the Queue Board.
+            </p>
+          </div>
+          {archivedSessions.length === 0 ? (
+            <div className="p-6 rounded-2xl border border-dashed border-slate-200 text-center space-y-1">
+              <p className="text-xs font-bold text-slate-600">
+                No past sessions archived yet.
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Start a New Session from the Queue Board header to archive your
+                current session here.
+              </p>
+            </div>
           ) : (
             <div className="divide-y divide-slate-100 border border-slate-100 rounded-2xl overflow-hidden">
-              {sessions.map((s) => (
+              {archivedSessions.map((s) => (
                 <div
                   key={s.id}
                   className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 hover:bg-slate-50"
@@ -719,18 +795,13 @@ export function OrgHubPanel({
                       <span className="text-sm font-bold text-slate-900 truncate">
                         {s.title}
                       </span>
-                      <span
-                        className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0 ${
-                          s.status === "active"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-100 text-slate-600"
-                        }`}
-                      >
-                        {s.status}
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0 bg-slate-100 text-slate-600">
+                        archived
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      {s.playerCount} players &bull; {s.roundCount} rounds &bull;{" "}
+                      {s.playerCount} players &bull; {s.gamesPlayed ?? 0} games
+                      {" "}&bull; {s.roundCount} rounds &bull;{" "}
                       {new Date(s.updatedAt).toLocaleDateString()}
                     </div>
                   </div>
@@ -746,6 +817,133 @@ export function OrgHubPanel({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Account Settings Modal (Edit Email & Password) */}
+      {showAccountModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+          onClick={() => !savingAccount && setShowAccountModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl w-full max-w-md border border-slate-200 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#3e6b39] text-white px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-[#e2f13c]" />
+                <div>
+                  <h3 className="text-base font-black leading-tight">
+                    Account Settings
+                  </h3>
+                  <p className="text-[11px] text-white/75">
+                    Update organization login email or password
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !savingAccount && setShowAccountModal(false)}
+                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+                aria-label="Close Account Settings"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveAccountSettings}
+              className="p-5 space-y-4"
+            >
+              {accountError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                  {accountError}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block">
+                  Login Email
+                </label>
+                <input
+                  type="email"
+                  value={emailDraft}
+                  onChange={(e) => setEmailDraft(e.target.value)}
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#3e6b39] text-sm outline-none"
+                  placeholder="club@example.com"
+                />
+              </div>
+
+              <div className="border-t border-slate-100 pt-3 space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Change Password (optional)
+                </p>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    New Password
+                  </label>
+                  <input
+                    type="password"
+                    value={newPasswordDraft}
+                    onChange={(e) => setNewPasswordDraft(e.target.value)}
+                    minLength={6}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#3e6b39] text-sm outline-none"
+                    placeholder="Leave blank to keep current password"
+                  />
+                </div>
+                {newPasswordDraft.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700 block">
+                      Confirm New Password
+                    </label>
+                    <input
+                      type="password"
+                      value={confirmPasswordDraft}
+                      onChange={(e) => setConfirmPasswordDraft(e.target.value)}
+                      required
+                      minLength={6}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#3e6b39] text-sm outline-none"
+                      placeholder="Re-enter new password"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-slate-100 pt-3 space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block">
+                  Current Password <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="password"
+                  value={currentPasswordDraft}
+                  onChange={(e) => setCurrentPasswordDraft(e.target.value)}
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#3e6b39] text-sm outline-none"
+                  placeholder="Required to confirm credential changes"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAccountModal(false)}
+                  disabled={savingAccount}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAccount}
+                  className="px-4 py-2 rounded-xl bg-[#3e6b39] hover:bg-[#335a2f] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  {savingAccount ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

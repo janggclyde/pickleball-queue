@@ -5,6 +5,7 @@ import { orgPlayers, queueSessions } from "@/db/schema";
 import { getAuthenticatedOrgId } from "@/lib/auth";
 import {
   buildStandingsAndHallOfFame,
+  getSessionActivityStats,
   toOrgPlayerProfile,
 } from "@/lib/org-stats";
 
@@ -42,16 +43,24 @@ export async function GET() {
       players: standings,
       standings,
       hallOfFame,
-      sessions: sessions.map((s) => ({
-        id: s.id,
-        title: s.title,
-        status: s.status,
-        shareToken: s.shareToken,
-        createdAt: s.createdAt.toISOString(),
-        updatedAt: s.updatedAt.toISOString(),
-        playerCount: s.stateJson?.players?.length ?? 0,
-        roundCount: s.stateJson?.rounds?.length ?? 0,
-      })),
+      sessions: sessions
+        .map((s) => {
+          const activity = getSessionActivityStats(s.stateJson);
+          return {
+            id: s.id,
+            title: s.title,
+            status: s.status,
+            shareToken: s.shareToken,
+            createdAt: s.createdAt.toISOString(),
+            updatedAt: s.updatedAt.toISOString(),
+            playerCount: activity.playerCount,
+            roundCount: activity.roundCount,
+            gamesPlayed: activity.gamesPlayed,
+            hasRecordedActivity: activity.hasRecordedActivity,
+          };
+        })
+        .filter((s) => s.status === "active" || s.hasRecordedActivity)
+        .map(({ hasRecordedActivity: _ignore, ...summary }) => summary),
     });
   } catch (err) {
     console.error("GET /api/org/players error:", err);

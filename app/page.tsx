@@ -16,6 +16,7 @@ import {
   Lock,
   Unlock,
   RefreshCw,
+  Swords,
   UserPlus,
   HelpCircle,
   Info,
@@ -41,6 +42,7 @@ import type {
   OrgSummary,
   QueueState,
   Round,
+  RoundRobinState,
   SessionPlayer,
   SessionSummary,
   SlotDetails,
@@ -50,9 +52,11 @@ import {
   buildCourtsFromPool,
   removePlayerNonDestructively,
 } from "@/lib/rotation";
+import { createEmptyRoundRobinState } from "@/lib/round-robin";
 import { OrgAuthModal } from "@/components/OrgAuthModal";
 import { OrgHubPanel } from "@/components/OrgHubPanel";
 import { QrShareModal } from "@/components/QrShareModal";
+import { RoundRobinPanel } from "@/components/RoundRobinPanel";
 
 interface Toast {
   message: string;
@@ -97,9 +101,16 @@ export default function PickleballQueueGenerator() {
     null,
   );
   const [orgSessions, setOrgSessions] = useState<SessionSummary[]>([]);
-  const [appView, setAppView] = useState<"queue" | "org">("queue");
+  const [roundRobinState, setRoundRobinState] = useState<RoundRobinState>(() =>
+    createEmptyRoundRobinState(),
+  );
+  const [appView, setAppView] = useState<"queue" | "round_robin" | "org">(
+    "queue",
+  );
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [dismissedMobileOrgBanner, setDismissedMobileOrgBanner] =
+    useState(false);
   const [generatingAvatarIds, setGeneratingAvatarIds] = useState<
     Record<string, boolean>
   >({});
@@ -168,6 +179,9 @@ export default function PickleballQueueGenerator() {
         : Boolean(state.allowDiscriminationMixups),
     );
     setDepartedPlayerNames(state.departedPlayerNames || {});
+    setRoundRobinState(
+      state.roundRobin ? state.roundRobin : createEmptyRoundRobinState(),
+    );
     if ((state.players?.length || 0) >= 4 || (state.rounds?.length || 0) > 0) {
       setActiveMobileTab("courts");
     }
@@ -292,6 +306,10 @@ export default function PickleballQueueGenerator() {
           if (storedDeparted) {
             setDepartedPlayerNames(JSON.parse(storedDeparted));
           }
+          const storedRoundRobin = localStorage.getItem("pb_round_robin");
+          if (storedRoundRobin) {
+            setRoundRobinState(JSON.parse(storedRoundRobin));
+          }
         }
       } catch (err) {
         console.error("Error hydrating session:", err);
@@ -335,6 +353,7 @@ export default function PickleballQueueGenerator() {
         "pb_departed_players",
         JSON.stringify(departedPlayerNames),
       );
+      localStorage.setItem("pb_round_robin", JSON.stringify(roundRobinState));
     } catch (err) {
       console.error("Error saving localStorage data:", err);
     }
@@ -354,6 +373,7 @@ export default function PickleballQueueGenerator() {
       discriminatedIds,
       allowDiscriminationMixups,
       departedPlayerNames,
+      roundRobin: roundRobinState,
     };
 
     const timer = setTimeout(async () => {
@@ -392,6 +412,7 @@ export default function PickleballQueueGenerator() {
     discriminatedIds,
     allowDiscriminationMixups,
     departedPlayerNames,
+    roundRobinState,
     mounted,
     capabilities.dbConfigured,
     sessionId,
@@ -959,19 +980,29 @@ export default function PickleballQueueGenerator() {
   const handleUpdateOrgSettings = async (updates: {
     name?: string;
     publicShareEnabled?: boolean;
-  }) => {
+    email?: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
     const res = await fetch("/api/org", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(updates),
     });
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      showToastNotification("Failed to update organization settings.", "error");
-      return;
+      const msg = data.error || "Failed to update organization settings.";
+      showToastNotification(msg, "error");
+      return { ok: false, error: msg };
     }
-    const data = await res.json();
     setOrganization(data.organization);
-    showToastNotification("Organization settings updated.", "success");
+    showToastNotification(
+      updates.email || updates.newPassword
+        ? "Account credentials updated."
+        : "Organization settings updated.",
+      "success",
+    );
+    return { ok: true };
   };
 
   // ==========================================
@@ -1873,7 +1904,7 @@ export default function PickleballQueueGenerator() {
                 title={`Signed in as ${organization.email} — click to sign out`}
               >
                 <Building2 className="w-4 h-4 text-[#e2f13c] shrink-0" />
-                <span className="hidden sm:inline max-w-[130px] truncate">
+                <span className="max-w-[96px] sm:max-w-[140px] truncate">
                   {organization.name}
                 </span>
                 <LogOut className="w-3.5 h-3.5 text-white/70 shrink-0" />
@@ -1887,7 +1918,7 @@ export default function PickleballQueueGenerator() {
                 title="Sign in or create an Organization for Standings, Ranks, Hall of Fame & Player Cards"
               >
                 <Building2 className="w-4 h-4 shrink-0" />
-                <span className="hidden xs:inline">Organization</span>
+                <span className="hidden sm:inline">Organization</span>
               </button>
             )}
 
@@ -1920,24 +1951,84 @@ export default function PickleballQueueGenerator() {
         </div>
       </header>
 
-      {/* ORGANIZATION VIEW SWITCHER */}
-      {organization && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 sm:mb-6 bg-white p-2 sm:px-3.5 sm:py-2.5 rounded-2xl border border-slate-200 shadow-2xs">
-          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 w-full sm:w-auto">
+      {/* MOBILE ORGANIZATION SIGN-IN BANNER (Guests only, < sm) */}
+      {!organization && !dismissedMobileOrgBanner && (
+        <div className="sm:hidden mb-4 bg-gradient-to-r from-[#f0f4f0] via-white to-[#f7fbe0] border-2 border-[#3e6b39]/25 rounded-2xl p-3 shadow-xs flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#3e6b39] text-[#e2f13c] flex items-center justify-center shrink-0 shadow-xs">
+              <Building2 className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-slate-900 leading-tight truncate">
+                Run a Club or Organization?
+              </div>
+              <div className="text-[11px] text-slate-600 leading-tight truncate mt-0.5">
+                Track Standings, Ranks &amp; Player Cards
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => setAppView("queue")}
-              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                appView === "queue"
-                  ? "bg-[#3e6b39] text-white shadow-xs"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
+              onClick={() => setShowAuthModal(true)}
+              className="px-3 py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-[11px] font-black uppercase tracking-wide cursor-pointer whitespace-nowrap"
             >
-              <Grid
-                className={`w-3.5 h-3.5 shrink-0 ${appView === "queue" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
-              />
-              <span>Queue Board</span>
+              Sign In
             </button>
+            <button
+              type="button"
+              onClick={() => setDismissedMobileOrgBanner(true)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              aria-label="Dismiss organization banner"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* PRIMARY VIEW SWITCHER (Queue Board, Round Robin, Org Hub) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 sm:mb-6 bg-white p-2 sm:px-3.5 sm:py-2.5 rounded-2xl border border-slate-200 shadow-2xs">
+        <div
+          className={`grid ${organization ? "grid-cols-3" : "grid-cols-2"} sm:flex items-center gap-1.5 w-full sm:w-auto`}
+        >
+          <button
+            type="button"
+            onClick={() => setAppView("queue")}
+            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              appView === "queue"
+                ? "bg-[#3e6b39] text-white shadow-xs"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Grid
+              className={`w-3.5 h-3.5 shrink-0 ${appView === "queue" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
+            />
+            <span className="truncate">Queue Board</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAppView("round_robin")}
+            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              appView === "round_robin"
+                ? "bg-[#3e6b39] text-white shadow-xs"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Swords
+              className={`w-3.5 h-3.5 shrink-0 ${appView === "round_robin" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
+            />
+            <span className="truncate">Round Robin</span>
+            {roundRobinState.phase !== "setup" && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-[#e2f13c] text-[#3e6b39] shrink-0">
+                Live
+              </span>
+            )}
+          </button>
+
+          {organization && (
             <button
               type="button"
               onClick={() => {
@@ -1953,7 +2044,7 @@ export default function PickleballQueueGenerator() {
               <Trophy
                 className={`w-3.5 h-3.5 shrink-0 ${appView === "org" ? "text-[#e2f13c]" : "text-[#3e6b39]"}`}
               />
-              <span className="sm:hidden">Standings &amp; HoF</span>
+              <span className="sm:hidden truncate">Org Hub</span>
               <span className="hidden sm:inline">
                 Standings, Ranks &amp; Hall of Fame
               </span>
@@ -1961,12 +2052,14 @@ export default function PickleballQueueGenerator() {
                 {orgStandings.length}
               </span>
             </button>
-          </div>
+          )}
+        </div>
+        {appView === "queue" && (
           <div className="text-[11px] font-semibold text-slate-500 hidden sm:block">
             {sessionTitle}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* ==========================================
           TOAST & HELP GUIDES
@@ -2095,7 +2188,17 @@ export default function PickleballQueueGenerator() {
       {/* ==========================================
           MAIN LAYOUT CONTENT
           ========================================== */}
-      {appView === "org" && organization ? (
+      {appView === "round_robin" ? (
+        <RoundRobinPanel
+          state={roundRobinState}
+          onChange={setRoundRobinState}
+          queuePlayers={players}
+          isOrgSignedIn={Boolean(organization)}
+          orgRoster={orgStandings}
+          onOpenQrShare={() => setShowQrModal(true)}
+          onNotify={showToastNotification}
+        />
+      ) : appView === "org" && organization ? (
         <OrgHubPanel
           organization={organization}
           standings={orgStandings}
@@ -2114,8 +2217,6 @@ export default function PickleballQueueGenerator() {
             checkInOrgMembers(members);
           }}
           onUpdateOrgSettings={handleUpdateOrgSettings}
-          onOpenQrShare={() => setShowQrModal(true)}
-          onStartNewSession={() => setShowConfirmReset(true)}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8 items-start">

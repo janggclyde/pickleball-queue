@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Award, Crown, RefreshCw, Trophy, Users } from "lucide-react";
+import { Award, Crown, Dices, RefreshCw, Swords, Trophy, Users } from "lucide-react";
 import type { HallOfFameSummary } from "@/lib/org-stats";
 import type { OrgPlayerProfile, QueueState } from "@/lib/types";
+import { computeRoundRobinStandings } from "@/lib/round-robin";
 import { PlayerCard } from "./PlayerCard";
 import { ValorantRankBadge } from "./ValorantRankBadge";
 
@@ -129,6 +130,20 @@ export function PublicShowcaseView({ endpoint }: PublicShowcaseProps) {
       ? session.state.rounds[session.state.rounds.length - 1]
       : null;
 
+  const rr = session?.state.roundRobin;
+  const hasLiveRoundRobin = Boolean(rr && rr.phase !== "setup");
+  const rrStandings = rr
+    ? computeRoundRobinStandings(
+        rr,
+        rr.phase === "elimination" || rr.phase === "completed",
+      )
+    : [];
+  const rrPlayerName = (id: string) =>
+    rr?.players.find((p) => p.id === id)?.name || "Player";
+  const rrTeamById = new Map(
+    (rr?.eliminationTeams || []).map((t) => [t.id, t]),
+  );
+
   return (
     <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
       <header className="bg-[#3e6b39] text-white rounded-3xl p-5 sm:p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
@@ -166,6 +181,178 @@ export function PublicShowcaseView({ endpoint }: PublicShowcaseProps) {
           </Link>
         </div>
       </header>
+
+      {/* Live Round Robin + Elimination Tournament */}
+      {hasLiveRoundRobin && rr && (
+        <section className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 card-shadow space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+              <Swords className="w-5 h-5 text-[#3e6b39]" />
+              Live Round Robin Tournament
+            </h2>
+            <span className="px-2.5 py-1 rounded-full bg-[#e2f13c] text-[#3e6b39] text-[10px] font-black uppercase">
+              {rr.phase.replace("_", " ")}
+            </span>
+          </div>
+
+          {/* Champion Banner */}
+          {rr.championTeamId && rrTeamById.get(rr.championTeamId) && (
+            <div className="bg-gradient-to-r from-[#233d20] via-[#3e6b39] to-[#1e351b] text-white rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-black uppercase tracking-widest text-[#e2f13c]">
+                  🏆 Tournament Champions
+                </div>
+                <div className="text-lg font-black">
+                  {rrTeamById.get(rr.championTeamId)!.name}
+                  {rrTeamById.get(rr.championTeamId)!.hasWildCard ? " ✨" : ""}
+                </div>
+              </div>
+              {rr.runnerUpTeamId && rrTeamById.get(rr.runnerUpTeamId) && (
+                <div className="text-right text-xs text-white/80">
+                  <div className="text-[10px] uppercase">2nd Place</div>
+                  <div className="font-bold">
+                    {rrTeamById.get(rr.runnerUpTeamId)!.name}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Wild Card Picks */}
+          {rr.wildCardPlayerIds.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-xs text-amber-950 font-bold flex items-center gap-2">
+              <Dices className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Wild Card Pick(s):{" "}
+                {rr.wildCardPlayerIds.map(rrPlayerName).join(", ")}
+              </span>
+            </div>
+          )}
+
+          {/* Elimination Matches */}
+          {rr.eliminationMatches.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">
+                Elimination Bracket
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {rr.eliminationMatches.map((m) => {
+                  const tA = m.teamAId ? rrTeamById.get(m.teamAId) : null;
+                  const tB = m.teamBId ? rrTeamById.get(m.teamBId) : null;
+                  return (
+                    <div
+                      key={m.id}
+                      className="bg-[#3e6b39] text-white rounded-2xl p-3.5 border border-[#254621] space-y-2 text-xs"
+                    >
+                      <div className="text-[10px] font-black uppercase text-[#e2f13c]">
+                        {m.roundLabel}
+                      </div>
+                      <div
+                        className={`px-2.5 py-1.5 rounded-xl flex justify-between ${
+                          m.winnerTeamId && m.winnerTeamId === m.teamAId
+                            ? "bg-[#e2f13c] text-[#3e6b39] font-black"
+                            : "bg-black/25"
+                        }`}
+                      >
+                        <span className="truncate">
+                          {tA ? tA.name : m.isBye ? "BYE" : "TBD"}
+                        </span>
+                        {typeof m.scoreA === "number" && <span>{m.scoreA}</span>}
+                      </div>
+                      <div
+                        className={`px-2.5 py-1.5 rounded-xl flex justify-between ${
+                          m.winnerTeamId && m.winnerTeamId === m.teamBId
+                            ? "bg-[#e2f13c] text-[#3e6b39] font-black"
+                            : "bg-black/25"
+                        }`}
+                      >
+                        <span className="truncate">
+                          {tB ? tB.name : m.isBye ? "BYE" : "TBD"}
+                        </span>
+                        {typeof m.scoreB === "number" && <span>{m.scoreB}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Round Robin Standings */}
+          {rrStandings.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">
+                Tournament Standings
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {rrStandings.map((row) => (
+                  <div
+                    key={row.playerId}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                  >
+                    <span className="font-bold text-slate-800">
+                      <span className="text-[#3e6b39] mr-1.5">#{row.rank}</span>
+                      {row.name} {row.isWildCard ? "✨" : ""}
+                    </span>
+                    <span className="font-mono font-extrabold text-slate-900">
+                      {row.wins}W-{row.losses}L ({row.gamesPlayed}G)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Upcoming / Active Round Robin Round */}
+          {rr.phase === "round_robin" && rr.rounds.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">
+                Round Robin Schedule ({rr.rounds.length} Rounds)
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {rr.rounds.map((r) => (
+                  <div
+                    key={r.id}
+                    className="rounded-2xl border border-slate-200 p-3.5 space-y-2 text-xs bg-slate-50/70"
+                  >
+                    <div className="font-black text-[#3e6b39]">
+                      Round {r.id}
+                    </div>
+                    {r.courts.map((c) => (
+                      <div
+                        key={c.id}
+                        className="bg-white rounded-xl p-2.5 border border-slate-200 flex items-center justify-between gap-2"
+                      >
+                        <span
+                          className={
+                            c.winner === "teamA"
+                              ? "font-black text-[#3e6b39]"
+                              : "font-semibold text-slate-700"
+                          }
+                        >
+                          {c.teamA.map(rrPlayerName).join(" & ")}
+                        </span>
+                        <span className="text-[10px] font-black text-slate-400">
+                          vs
+                        </span>
+                        <span
+                          className={
+                            c.winner === "teamB"
+                              ? "font-black text-[#3e6b39]"
+                              : "font-semibold text-slate-700"
+                          }
+                        >
+                          {c.teamB.map(rrPlayerName).join(" & ")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Live Session Matchups */}
       {session && (
