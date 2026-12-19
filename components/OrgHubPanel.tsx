@@ -754,6 +754,15 @@ export function OrgHubPanel({
                       <span className="text-sm font-bold text-slate-900 truncate">
                         {s.title}
                       </span>
+                      <span
+                        className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0 ${
+                          s.mode === "round_robin"
+                            ? "bg-[#e2f13c]/45 text-[#3e6b39]"
+                            : "bg-[#f0f4f0] text-[#3e6b39]"
+                        }`}
+                      >
+                        {s.mode === "round_robin" ? "round robin" : "queue"}
+                      </span>
                       <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0 bg-slate-100 text-slate-600">
                         archived
                       </span>

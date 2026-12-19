@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb, isDatabaseConfigured } from "@/db";
 import { organizations, orgPlayers, queueSessions } from "@/db/schema";
-import { buildStandingsAndHallOfFame } from "@/lib/org-stats";
+import { toOrgPlayerProfile } from "@/lib/org-stats";
+import type { OrgPlayerProfile, SessionMode } from "@/lib/types";
 
 export async function GET(
   _req: Request,
@@ -32,11 +33,23 @@ export async function GET(
       );
     }
 
+    // Resolve session mode cleanly (including legacy combined archived rows)
+    let resolvedMode: SessionMode =
+      session.mode === "round_robin" ? "round_robin" : "queue";
+    if (
+      session.mode !== "round_robin" &&
+      (session.stateJson?.players?.length ?? 0) === 0 &&
+      (session.stateJson?.rounds?.length ?? 0) === 0 &&
+      session.stateJson?.roundRobin &&
+      session.stateJson.roundRobin.phase !== "setup"
+    ) {
+      resolvedMode = "round_robin";
+    }
+
     let orgData: {
       name: string;
       slug: string;
-      standings: ReturnType<typeof buildStandingsAndHallOfFame>["standings"];
-      hallOfFame: ReturnType<typeof buildStandingsAndHallOfFame>["hallOfFame"];
+      members: OrgPlayerProfile[];
     } | null = null;
 
     if (session.organizationId) {
@@ -58,19 +71,20 @@ export async function GET(
           .select()
           .from(orgPlayers)
           .where(eq(orgPlayers.organizationId, org.id));
-        const { standings, hallOfFame } = buildStandingsAndHallOfFame(members);
         orgData = {
           name: org.name,
           slug: org.slug,
-          standings,
-          hallOfFame,
+          members: members.map(toOrgPlayerProfile),
         };
       }
     }
 
     return NextResponse.json({
+      viewType: "session",
+      userType: session.organizationId ? "organization" : "guest",
       session: {
         id: session.id,
+        mode: resolvedMode,
         title: session.title,
         status: session.status,
         shareToken: session.shareToken,

@@ -92,11 +92,16 @@ export default function PickleballQueueGenerator() {
     storageConfigured: false,
   });
   const [organization, setOrganization] = useState<OrgSummary | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [sessionShareToken, setSessionShareToken] = useState<string | null>(
-    null,
-  );
-  const [sessionTitle, setSessionTitle] = useState<string>("Active Queue");
+  const [queueSessionId, setQueueSessionId] = useState<string | null>(null);
+  const [queueShareToken, setQueueShareToken] = useState<string | null>(null);
+  const [queueTitle, setQueueTitle] = useState<string>("Active Queue");
+  const [rrSessionId, setRrSessionId] = useState<string | null>(null);
+  const [rrShareToken, setRrShareToken] = useState<string | null>(null);
+  const [rrTitle, setRrTitle] = useState<string>("Active Round Robin");
+  const [isSyncingQr, setIsSyncingQr] = useState(false);
+  const [finishTargetMode, setFinishTargetMode] = useState<
+    "queue" | "round_robin"
+  >("queue");
   const [orgStandings, setOrgStandings] = useState<OrgPlayerProfile[]>([]);
   const [orgHallOfFame, setOrgHallOfFame] = useState<HallOfFameSummary | null>(
     null,
@@ -142,7 +147,8 @@ export default function PickleballQueueGenerator() {
 
   // Scroll ref for Past Matches container
   const pastMatchesScrollRef = useRef<HTMLDivElement>(null);
-  const skipNextDbSaveRef = useRef(true);
+  const skipNextQueueDbSaveRef = useRef(true);
+  const skipNextRrDbSaveRef = useRef(true);
 
   useEffect(() => {
     if (!pastMatchesScrollRef.current || !isPastMatchesOpen) return;
@@ -167,7 +173,7 @@ export default function PickleballQueueGenerator() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const applyQueueState = useCallback((state: QueueState) => {
+  const applyQueueOnlyState = useCallback((state: QueueState) => {
     setPlayers(state.players || []);
     setLockedPairs(state.lockedPairs || []);
     setRounds(state.rounds || []);
@@ -180,13 +186,21 @@ export default function PickleballQueueGenerator() {
         : Boolean(state.allowDiscriminationMixups),
     );
     setDepartedPlayerNames(state.departedPlayerNames || {});
-    setRoundRobinState(
-      state.roundRobin ? state.roundRobin : createEmptyRoundRobinState(),
-    );
+    setSelectedForLock([]);
+    setSelectedSwapSlot(null);
     if ((state.players?.length || 0) >= 4 || (state.rounds?.length || 0) > 0) {
       setActiveMobileTab("courts");
+    } else {
+      setActiveMobileTab("players");
     }
   }, []);
+
+  const applyRoundRobinOnlyState = useCallback(
+    (rr: RoundRobinState | undefined) => {
+      setRoundRobinState(rr ? rr : createEmptyRoundRobinState());
+    },
+    [],
+  );
 
   const refreshOrgData = useCallback(async () => {
     try {
@@ -206,19 +220,36 @@ export default function PickleballQueueGenerator() {
       const res = await fetch("/api/sessions/current", { cache: "no-store" });
       if (!res.ok) return false;
       const data = await res.json();
-      if (!data.dbConfigured || !data.session) return false;
+      if (!data.dbConfigured) return false;
 
-      skipNextDbSaveRef.current = true;
-      setSessionId(data.session.id);
-      setSessionShareToken(data.session.shareToken);
-      setSessionTitle(data.session.title || "Active Queue");
-      applyQueueState(data.session.state);
+      const qSession = data.queueSession || data.session;
+      const rSession = data.roundRobinSession;
+      if (!qSession) return false;
+
+      skipNextQueueDbSaveRef.current = true;
+      setQueueSessionId(qSession.id);
+      setQueueShareToken(qSession.shareToken);
+      setQueueTitle(qSession.title || "Active Queue");
+      applyQueueOnlyState(qSession.state);
+
+      skipNextRrDbSaveRef.current = true;
+      if (rSession) {
+        setRrSessionId(rSession.id);
+        setRrShareToken(rSession.shareToken);
+        setRrTitle(rSession.title || "Active Round Robin");
+        applyRoundRobinOnlyState(rSession.state?.roundRobin);
+      } else {
+        setRrSessionId(null);
+        setRrShareToken(null);
+        setRrTitle("Active Round Robin");
+        applyRoundRobinOnlyState(undefined);
+      }
       return true;
     } catch (err) {
       console.error("Error loading DB session:", err);
       return false;
     }
-  }, [applyQueueState]);
+  }, [applyQueueOnlyState, applyRoundRobinOnlyState]);
 
   // ==========================================
   // HYDRATION, LOCAL STORAGE & DATABASE LOAD
@@ -252,20 +283,25 @@ export default function PickleballQueueGenerator() {
         }
 
         if (!loadedFromDb && active) {
-          const storedPlayers = localStorage.getItem("pb_players");
-          const storedLocks = localStorage.getItem("pb_locks");
-          const storedRounds = localStorage.getItem("pb_rounds");
-          const storedCourtCount = localStorage.getItem("pb_court_count");
-          const storedDiscriminationMode = localStorage.getItem(
-            "pb_discrimination_mode",
+          const scope = authData.organization
+            ? `pb_org_${authData.organization.id}`
+            : "pb_guest";
+          const readScoped = (suffix: string) =>
+            localStorage.getItem(`${scope}_${suffix}`) ??
+            (!authData.organization
+              ? localStorage.getItem(`pb_${suffix}`)
+              : null);
+
+          const storedPlayers = readScoped("players");
+          const storedLocks = readScoped("locks");
+          const storedRounds = readScoped("rounds");
+          const storedCourtCount = readScoped("court_count");
+          const storedDiscriminationMode = readScoped("discrimination_mode");
+          const storedDiscriminatedIds = readScoped("discriminated_ids");
+          const storedDiscriminationMixups = readScoped(
+            "discrimination_mixups",
           );
-          const storedDiscriminatedIds = localStorage.getItem(
-            "pb_discriminated_ids",
-          );
-          const storedDiscriminationMixups = localStorage.getItem(
-            "pb_discrimination_mixups",
-          );
-          const storedDeparted = localStorage.getItem("pb_departed_players");
+          const storedDeparted = readScoped("departed_players");
 
           const parsedPlayers: SessionPlayer[] = storedPlayers
             ? JSON.parse(storedPlayers)
@@ -307,7 +343,7 @@ export default function PickleballQueueGenerator() {
           if (storedDeparted) {
             setDepartedPlayerNames(JSON.parse(storedDeparted));
           }
-          const storedRoundRobin = localStorage.getItem("pb_round_robin");
+          const storedRoundRobin = readScoped("round_robin");
           if (storedRoundRobin) {
             setRoundRobinState(JSON.parse(storedRoundRobin));
           }
@@ -329,43 +365,58 @@ export default function PickleballQueueGenerator() {
     };
   }, [loadCurrentDbSession, refreshOrgData, showToastNotification]);
 
-  // Save changes to localStorage + debounced Database sync
+  const storageScopePrefix = organization
+    ? `pb_org_${organization.id}`
+    : "pb_guest";
+
+  // Save Queue Board changes to scoped localStorage + debounced Database sync (mode: "queue")
   useEffect(() => {
     if (!mounted) return;
 
     try {
-      localStorage.setItem("pb_players", JSON.stringify(players));
-      localStorage.setItem("pb_locks", JSON.stringify(lockedPairs));
-      localStorage.setItem("pb_rounds", JSON.stringify(rounds));
-      localStorage.setItem("pb_court_count", JSON.stringify(courtCount));
       localStorage.setItem(
-        "pb_discrimination_mode",
+        `${storageScopePrefix}_players`,
+        JSON.stringify(players),
+      );
+      localStorage.setItem(
+        `${storageScopePrefix}_locks`,
+        JSON.stringify(lockedPairs),
+      );
+      localStorage.setItem(
+        `${storageScopePrefix}_rounds`,
+        JSON.stringify(rounds),
+      );
+      localStorage.setItem(
+        `${storageScopePrefix}_court_count`,
+        JSON.stringify(courtCount),
+      );
+      localStorage.setItem(
+        `${storageScopePrefix}_discrimination_mode`,
         JSON.stringify(discriminationMode),
       );
       localStorage.setItem(
-        "pb_discriminated_ids",
+        `${storageScopePrefix}_discriminated_ids`,
         JSON.stringify(discriminatedIds),
       );
       localStorage.setItem(
-        "pb_discrimination_mixups",
+        `${storageScopePrefix}_discrimination_mixups`,
         JSON.stringify(allowDiscriminationMixups),
       );
       localStorage.setItem(
-        "pb_departed_players",
+        `${storageScopePrefix}_departed_players`,
         JSON.stringify(departedPlayerNames),
       );
-      localStorage.setItem("pb_round_robin", JSON.stringify(roundRobinState));
     } catch (err) {
-      console.error("Error saving localStorage data:", err);
+      console.error("Error saving Queue localStorage data:", err);
     }
 
     if (!capabilities.dbConfigured) return;
-    if (skipNextDbSaveRef.current) {
-      skipNextDbSaveRef.current = false;
+    if (skipNextQueueDbSaveRef.current) {
+      skipNextQueueDbSaveRef.current = false;
       return;
     }
 
-    const statePayload: QueueState = {
+    const queuePayload: QueueState = {
       players,
       lockedPairs,
       rounds,
@@ -374,7 +425,6 @@ export default function PickleballQueueGenerator() {
       discriminatedIds,
       allowDiscriminationMixups,
       departedPlayerNames,
-      roundRobin: roundRobinState,
     };
 
     const timer = setTimeout(async () => {
@@ -383,23 +433,24 @@ export default function PickleballQueueGenerator() {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            sessionId,
-            title: sessionTitle,
-            state: statePayload,
+            mode: "queue",
+            sessionId: queueSessionId,
+            title: queueTitle,
+            state: queuePayload,
           }),
         });
         if (res.ok) {
           const data = await res.json();
-          if (data.session?.id) setSessionId(data.session.id);
+          if (data.session?.id) setQueueSessionId(data.session.id);
           if (data.session?.shareToken) {
-            setSessionShareToken(data.session.shareToken);
+            setQueueShareToken(data.session.shareToken);
           }
           if (organization) {
             refreshOrgData();
           }
         }
       } catch (err) {
-        console.error("Failed to sync session to database:", err);
+        console.error("Failed to sync Queue session to database:", err);
       }
     }, 250);
 
@@ -413,13 +464,83 @@ export default function PickleballQueueGenerator() {
     discriminatedIds,
     allowDiscriminationMixups,
     departedPlayerNames,
+    mounted,
+    capabilities.dbConfigured,
+    queueSessionId,
+    queueTitle,
+    organization,
+    refreshOrgData,
+    storageScopePrefix,
+  ]);
+
+  // Save Round Robin changes to scoped localStorage + debounced Database sync (mode: "round_robin")
+  useEffect(() => {
+    if (!mounted) return;
+
+    try {
+      localStorage.setItem(
+        `${storageScopePrefix}_round_robin`,
+        JSON.stringify(roundRobinState),
+      );
+    } catch (err) {
+      console.error("Error saving Round Robin localStorage data:", err);
+    }
+
+    if (!capabilities.dbConfigured) return;
+    if (skipNextRrDbSaveRef.current) {
+      skipNextRrDbSaveRef.current = false;
+      return;
+    }
+
+    const rrPayload: QueueState = {
+      players: [],
+      lockedPairs: [],
+      rounds: [],
+      courtCount: 1,
+      discriminationMode: false,
+      discriminatedIds: [],
+      allowDiscriminationMixups: true,
+      departedPlayerNames: {},
+      roundRobin: roundRobinState,
+    };
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/sessions/current", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "round_robin",
+            sessionId: rrSessionId,
+            title: rrTitle,
+            state: rrPayload,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.session?.id) setRrSessionId(data.session.id);
+          if (data.session?.shareToken) {
+            setRrShareToken(data.session.shareToken);
+          }
+          if (organization && roundRobinState.countTowardOrgStats) {
+            refreshOrgData();
+          }
+        }
+      } catch (err) {
+        console.error("Failed to sync Round Robin session to database:", err);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [
     roundRobinState,
     mounted,
     capabilities.dbConfigured,
-    sessionId,
-    sessionTitle,
+    rrSessionId,
+    rrTitle,
     organization,
     refreshOrgData,
+    storageScopePrefix,
   ]);
 
   // Get dynamic player statistics (computed on-the-fly from the current generated rounds)
@@ -756,11 +877,43 @@ export default function PickleballQueueGenerator() {
     showToastNotification(result.toastMessage, result.toastType);
   };
 
-  const handleResetAll = async () => {
-    if (capabilities.dbConfigured) {
-      try {
-        // Flush latest Queue + Round Robin state before archiving so no final results are lost
-        const latestState: QueueState = {
+  const handleOpenQrShare = useCallback(async () => {
+    setShowQrModal(true);
+    if (!capabilities.dbConfigured || appView === "org") {
+      return;
+    }
+
+    setIsSyncingQr(true);
+    try {
+      if (appView === "round_robin") {
+        const rrPayload: QueueState = {
+          players: [],
+          lockedPairs: [],
+          rounds: [],
+          courtCount: 1,
+          discriminationMode: false,
+          discriminatedIds: [],
+          allowDiscriminationMixups: true,
+          departedPlayerNames: {},
+          roundRobin: roundRobinState,
+        };
+        const res = await fetch("/api/sessions/current", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "round_robin",
+            sessionId: rrSessionId,
+            title: rrTitle,
+            state: rrPayload,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.session?.id) setRrSessionId(data.session.id);
+          if (data.session?.shareToken) setRrShareToken(data.session.shareToken);
+        }
+      } else {
+        const queuePayload: QueueState = {
           players,
           lockedPairs,
           rounds,
@@ -769,62 +922,171 @@ export default function PickleballQueueGenerator() {
           discriminatedIds,
           allowDiscriminationMixups,
           departedPlayerNames,
-          roundRobin: roundRobinState,
         };
-        await fetch("/api/sessions/current", {
+        const res = await fetch("/api/sessions/current", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            sessionId,
-            title: sessionTitle,
-            state: latestState,
+            mode: "queue",
+            sessionId: queueSessionId,
+            title: queueTitle,
+            state: queuePayload,
           }),
-        });
-
-        const res = await fetch("/api/sessions/new", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
         });
         if (res.ok) {
           const data = await res.json();
-          skipNextDbSaveRef.current = true;
-          setSessionId(data.session.id);
-          setSessionShareToken(data.session.shareToken);
-          setSessionTitle(data.session.title);
-          applyQueueState(data.session.state);
-          if (organization) refreshOrgData();
+          if (data.session?.id) setQueueSessionId(data.session.id);
+          if (data.session?.shareToken) {
+            setQueueShareToken(data.session.shareToken);
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Failed to flush session before QR share:", err);
+    } finally {
+      setIsSyncingQr(false);
+    }
+  }, [
+    capabilities.dbConfigured,
+    appView,
+    roundRobinState,
+    rrSessionId,
+    rrTitle,
+    players,
+    lockedPairs,
+    rounds,
+    courtCount,
+    discriminationMode,
+    discriminatedIds,
+    allowDiscriminationMixups,
+    departedPlayerNames,
+    queueSessionId,
+    queueTitle,
+  ]);
+
+  const openFinishSessionModal = (mode: "queue" | "round_robin") => {
+    setFinishTargetMode(mode);
+    setShowConfirmReset(true);
+  };
+
+  const handleResetAll = async () => {
+    const modeToFinish = finishTargetMode;
+
+    if (capabilities.dbConfigured) {
+      try {
+        if (modeToFinish === "round_robin") {
+          const rrPayload: QueueState = {
+            players: [],
+            lockedPairs: [],
+            rounds: [],
+            courtCount: 1,
+            discriminationMode: false,
+            discriminatedIds: [],
+            allowDiscriminationMixups: true,
+            departedPlayerNames: {},
+            roundRobin: roundRobinState,
+          };
+          await fetch("/api/sessions/current", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "round_robin",
+              sessionId: rrSessionId,
+              title: rrTitle,
+              state: rrPayload,
+            }),
+          });
+
+          const res = await fetch("/api/sessions/new", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "round_robin" }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            skipNextRrDbSaveRef.current = true;
+            setRrSessionId(data.session.id);
+            setRrShareToken(data.session.shareToken);
+            setRrTitle(data.session.title);
+            applyRoundRobinOnlyState(data.session.state?.roundRobin);
+            if (organization) refreshOrgData();
+          }
+        } else {
+          const queuePayload: QueueState = {
+            players,
+            lockedPairs,
+            rounds,
+            courtCount,
+            discriminationMode,
+            discriminatedIds,
+            allowDiscriminationMixups,
+            departedPlayerNames,
+          };
+          await fetch("/api/sessions/current", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "queue",
+              sessionId: queueSessionId,
+              title: queueTitle,
+              state: queuePayload,
+            }),
+          });
+
+          const res = await fetch("/api/sessions/new", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "queue" }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            skipNextQueueDbSaveRef.current = true;
+            setQueueSessionId(data.session.id);
+            setQueueShareToken(data.session.shareToken);
+            setQueueTitle(data.session.title);
+            applyQueueOnlyState(data.session.state);
+            if (organization) refreshOrgData();
+          }
         }
       } catch (err) {
         console.error("Failed to archive/start new session:", err);
       }
     }
 
-    setPlayers([]);
-    setLockedPairs([]);
-    setRounds([]);
-    setCourtCount(1);
-    setDepartedPlayerNames({});
-    setRoundRobinState(createEmptyRoundRobinState());
-    setSelectedForLock([]);
-    setDiscriminationMode(false);
-    setDiscriminatedIds([]);
-    setAllowDiscriminationMixups(true);
-    setIsSelectingDiscriminated(false);
-    setPlayerInput("");
-    setSelectedSwapSlot(null);
-    setIsPastMatchesOpen(false);
-    setActiveMobileTab("players");
+    if (modeToFinish === "round_robin") {
+      setRoundRobinState(createEmptyRoundRobinState());
+    } else {
+      setPlayers([]);
+      setLockedPairs([]);
+      setRounds([]);
+      setCourtCount(1);
+      setDepartedPlayerNames({});
+      setSelectedForLock([]);
+      setDiscriminationMode(false);
+      setDiscriminatedIds([]);
+      setAllowDiscriminationMixups(true);
+      setIsSelectingDiscriminated(false);
+      setPlayerInput("");
+      setSelectedSwapSlot(null);
+      setIsPastMatchesOpen(false);
+      setActiveMobileTab("players");
+    }
+
     setShowConfirmReset(false);
     showToastNotification(
       organization
-        ? "Session finished & archived! Organization standings & history preserved."
-        : "Session finished! Ready for a fresh board.",
+        ? `${modeToFinish === "round_robin" ? "Round Robin" : "Queue"} session finished & archived! Organization standings preserved.`
+        : `${modeToFinish === "round_robin" ? "Round Robin" : "Queue"} session finished! Ready for a fresh start.`,
       "success",
     );
   };
 
   const handleOrgAuthenticated = async (org: OrgSummary) => {
+    // Clear previous guest tokens immediately before loading Org's own sessions
+    setQueueSessionId(null);
+    setQueueShareToken(null);
+    setRrSessionId(null);
+    setRrShareToken(null);
     setOrganization(org);
     setAppView("queue");
     await loadCurrentDbSession();
@@ -834,6 +1096,11 @@ export default function PickleballQueueGenerator() {
 
   const handleOrgLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    // Clear Org session tokens immediately before loading Guest's isolated sessions
+    setQueueSessionId(null);
+    setQueueShareToken(null);
+    setRrSessionId(null);
+    setRrShareToken(null);
     setOrganization(null);
     setOrgStandings([]);
     setOrgHallOfFame(null);
@@ -1040,32 +1307,33 @@ export default function PickleballQueueGenerator() {
       }
 
       try {
-        skipNextDbSaveRef.current = true;
+        skipNextRrDbSaveRef.current = true;
         const payload: QueueState = {
-          players,
-          lockedPairs,
-          rounds,
-          courtCount,
-          discriminationMode,
-          discriminatedIds,
-          allowDiscriminationMixups,
-          departedPlayerNames,
+          players: [],
+          lockedPairs: [],
+          rounds: [],
+          courtCount: 1,
+          discriminationMode: false,
+          discriminatedIds: [],
+          allowDiscriminationMixups: true,
+          departedPlayerNames: {},
           roundRobin: completedRr,
         };
         const res = await fetch("/api/sessions/current", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            sessionId,
-            title: sessionTitle,
+            mode: "round_robin",
+            sessionId: rrSessionId,
+            title: rrTitle,
             state: payload,
           }),
         });
         if (res.ok) {
           const data = await res.json();
-          if (data.session?.id) setSessionId(data.session.id);
+          if (data.session?.id) setRrSessionId(data.session.id);
           if (data.session?.shareToken) {
-            setSessionShareToken(data.session.shareToken);
+            setRrShareToken(data.session.shareToken);
           }
           await refreshOrgData();
           showToastNotification(
@@ -1080,16 +1348,8 @@ export default function PickleballQueueGenerator() {
     [
       organization,
       capabilities.dbConfigured,
-      players,
-      lockedPairs,
-      rounds,
-      courtCount,
-      discriminationMode,
-      discriminatedIds,
-      allowDiscriminationMixups,
-      departedPlayerNames,
-      sessionId,
-      sessionTitle,
+      rrSessionId,
+      rrTitle,
       refreshOrgData,
       showToastNotification,
     ],
@@ -1977,9 +2237,9 @@ export default function PickleballQueueGenerator() {
             <button
               id="btn-qr-share"
               type="button"
-              onClick={() => setShowQrModal(true)}
+              onClick={handleOpenQrShare}
               className="inline-flex items-center justify-center gap-1.5 bg-white/10 hover:bg-white/20 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-semibold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer min-h-[36px]"
-              title="Share live session or standings via QR code"
+              title="Share current view via QR code"
             >
               <QrCode className="w-4 h-4 text-[#e2f13c] shrink-0" />
               <span className="hidden md:inline">QR Share</span>
@@ -2024,13 +2284,18 @@ export default function PickleballQueueGenerator() {
               </span>
             </button>
 
-            {(players.length > 0 ||
-              rounds.length > 0 ||
-              roundRobinState.players.length > 0 ||
-              roundRobinState.phase !== "setup") && (
+            {((appView === "queue" &&
+              (players.length > 0 || rounds.length > 0)) ||
+              (appView === "round_robin" &&
+                (roundRobinState.players.length > 0 ||
+                  roundRobinState.phase !== "setup"))) && (
               <button
                 id="btn-trigger-reset-confirm"
-                onClick={() => setShowConfirmReset(true)}
+                onClick={() =>
+                  openFinishSessionModal(
+                    appView === "round_robin" ? "round_robin" : "queue",
+                  )
+                }
                 className="inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white/15 hover:bg-[#e2f13c] hover:text-[#3e6b39] hover:border-[#e2f13c] active:scale-98 transition px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold uppercase tracking-wider border border-white/20 text-white shadow-sm cursor-pointer min-h-[36px]"
                 title="Finish current session and start a new one"
               >
@@ -2147,7 +2412,12 @@ export default function PickleballQueueGenerator() {
         </div>
         {appView === "queue" && (
           <div className="text-[11px] font-semibold text-slate-500 hidden sm:block">
-            {sessionTitle}
+            {queueTitle}
+          </div>
+        )}
+        {appView === "round_robin" && (
+          <div className="text-[11px] font-semibold text-slate-500 hidden sm:block">
+            {rrTitle}
           </div>
         )}
       </div>
@@ -2286,8 +2556,8 @@ export default function PickleballQueueGenerator() {
           queuePlayers={players}
           isOrgSignedIn={Boolean(organization)}
           orgRoster={orgStandings}
-          onOpenQrShare={() => setShowQrModal(true)}
-          onFinishSession={() => setShowConfirmReset(true)}
+          onOpenQrShare={handleOpenQrShare}
+          onFinishSession={() => openFinishSessionModal("round_robin")}
           onPodiumReached={handleSyncRoundRobinPodium}
           onNotify={showToastNotification}
         />
@@ -3021,7 +3291,7 @@ export default function PickleballQueueGenerator() {
                     <button
                       id="btn-queue-finish-session"
                       type="button"
-                      onClick={() => setShowConfirmReset(true)}
+                      onClick={() => openFinishSessionModal("queue")}
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#e2f13c] hover:bg-[#d6e534] text-[#3e6b39] border border-[#3e6b39] text-[11px] font-black uppercase tracking-wide cursor-pointer shadow-2xs transition"
                     >
                       <Flag className="w-3.5 h-3.5" />
@@ -4206,14 +4476,18 @@ export default function PickleballQueueGenerator() {
                   <Flag className="w-6 h-6" />
                 </div>
                 <h3 className="text-xl font-black text-slate-900 tracking-tight">
-                  Finish Session?
+                  Finish{" "}
+                  {finishTargetMode === "round_robin"
+                    ? "Round Robin"
+                    : "Queue"}{" "}
+                  Session?
                 </h3>
               </div>
 
               <p className="text-slate-500 text-sm leading-relaxed mb-6">
                 {organization
-                  ? "This finishes the current session (archiving it to Past Sessions if games were played) and opens a fresh board. Your Organization's Standings, Ranks, and Hall of Fame are preserved."
-                  : "This wraps up the current session and clears all players, matchups, and Round Robin progress so you can start fresh."}
+                  ? `This finishes the current ${finishTargetMode === "round_robin" ? "Round Robin" : "Queue"} session (archiving it to Past Sessions if games were played) without affecting your other modes. Your Organization's Standings, Ranks, and Hall of Fame are preserved.`
+                  : `This wraps up the current ${finishTargetMode === "round_robin" ? "Round Robin" : "Queue"} session and clears it so you can start fresh, without affecting your other modes.`}
               </p>
 
               <div className="flex gap-3 justify-end">
@@ -4249,7 +4523,11 @@ export default function PickleballQueueGenerator() {
       <QrShareModal
         isOpen={showQrModal}
         onClose={() => setShowQrModal(false)}
-        sessionShareToken={sessionShareToken}
+        shareMode={appView}
+        shareToken={
+          appView === "round_robin" ? rrShareToken : queueShareToken
+        }
+        isSyncing={isSyncingQr}
         orgSlug={organization?.slug}
         orgName={organization?.name}
         publicShareEnabled={organization?.publicShareEnabled ?? true}

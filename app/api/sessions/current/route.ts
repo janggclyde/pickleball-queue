@@ -9,9 +9,10 @@ import {
   getOrCreateGuestToken,
 } from "@/lib/auth";
 import { syncSessionMatchResultsAndStats } from "@/lib/org-stats";
-import type { QueueState } from "@/lib/types";
+import { createEmptyRoundRobinState } from "@/lib/round-robin";
+import type { QueueState, SessionMode } from "@/lib/types";
 
-const EMPTY_STATE: QueueState = {
+const EMPTY_QUEUE_STATE: QueueState = {
   players: [],
   lockedPairs: [],
   rounds: [],
@@ -22,7 +23,16 @@ const EMPTY_STATE: QueueState = {
   departedPlayerNames: {},
 };
 
-function normalizeState(raw: Partial<QueueState> | null | undefined): QueueState {
+function makeEmptyRoundRobinWrapper(): QueueState {
+  return {
+    ...EMPTY_QUEUE_STATE,
+    roundRobin: createEmptyRoundRobinState(),
+  };
+}
+
+function normalizeQueueOnlyState(
+  raw: Partial<QueueState> | null | undefined,
+): QueueState {
   return {
     players: Array.isArray(raw?.players) ? raw.players : [],
     lockedPairs: Array.isArray(raw?.lockedPairs) ? raw.lockedPairs : [],
@@ -43,16 +53,60 @@ function normalizeState(raw: Partial<QueueState> | null | undefined): QueueState
       raw?.departedPlayerNames && typeof raw.departedPlayerNames === "object"
         ? raw.departedPlayerNames
         : {},
-    ...(raw?.roundRobin && typeof raw.roundRobin === "object"
-      ? { roundRobin: raw.roundRobin }
-      : {}),
+  };
+}
+
+function normalizeRoundRobinWrapperState(
+  raw: Partial<QueueState> | null | undefined,
+): QueueState {
+  const rr =
+    raw?.roundRobin && typeof raw.roundRobin === "object"
+      ? raw.roundRobin
+      : createEmptyRoundRobinState();
+  return {
+    ...EMPTY_QUEUE_STATE,
+    roundRobin: rr,
+  };
+}
+
+function defaultTitleForMode(mode: SessionMode, isGuest: boolean): string {
+  const dateLabel = new Date().toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+  if (mode === "round_robin") {
+    return `${isGuest ? "Guest " : ""}Round Robin • ${dateLabel}`;
+  }
+  return `${isGuest ? "Guest Queue" : "Queue Session"} • ${dateLabel}`;
+}
+
+function toClientSession(
+  row: typeof queueSessions.$inferSelect,
+  mode: SessionMode,
+) {
+  return {
+    id: row.id,
+    mode,
+    title: row.title,
+    shareToken: row.shareToken,
+    status: row.status,
+    state:
+      mode === "round_robin"
+        ? normalizeRoundRobinWrapperState(row.stateJson)
+        : normalizeQueueOnlyState(row.stateJson),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
 export async function GET() {
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
-      { dbConfigured: false, session: null },
+      {
+        dbConfigured: false,
+        session: null,
+        queueSession: null,
+        roundRobinSession: null,
+      },
       { status: 200 },
     );
   }
@@ -62,89 +116,176 @@ export async function GET() {
     const orgId = await getAuthenticatedOrgId();
 
     if (orgId) {
-      let [session] = await db
+      let [queueRow] = await db
         .select()
         .from(queueSessions)
         .where(
           and(
             eq(queueSessions.organizationId, orgId),
+            eq(queueSessions.mode, "queue"),
             eq(queueSessions.status, "active"),
           ),
         )
         .orderBy(desc(queueSessions.updatedAt))
         .limit(1);
 
-      if (!session) {
-        [session] = await db
+      if (!queueRow) {
+        [queueRow] = await db
           .insert(queueSessions)
           .values({
             organizationId: orgId,
+            mode: "queue",
             shareToken: generateShareToken(),
-            title: `Session • ${new Date().toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            })}`,
+            title: defaultTitleForMode("queue", false),
             status: "active",
-            stateJson: EMPTY_STATE,
+            stateJson: EMPTY_QUEUE_STATE,
           })
           .returning();
       }
 
+      let [rrRow] = await db
+        .select()
+        .from(queueSessions)
+        .where(
+          and(
+            eq(queueSessions.organizationId, orgId),
+            eq(queueSessions.mode, "round_robin"),
+            eq(queueSessions.status, "active"),
+          ),
+        )
+        .orderBy(desc(queueSessions.updatedAt))
+        .limit(1);
+
+      // Migrate legacy embedded roundRobin out of queueRow if rrRow doesn't exist yet
+      const legacyRr = queueRow.stateJson?.roundRobin;
+      const hasLegacyRr = Boolean(
+        legacyRr &&
+          ((legacyRr.players?.length ?? 0) > 0 || legacyRr.phase !== "setup"),
+      );
+
+      if (!rrRow) {
+        [rrRow] = await db
+          .insert(queueSessions)
+          .values({
+            organizationId: orgId,
+            mode: "round_robin",
+            shareToken: generateShareToken(),
+            title: defaultTitleForMode("round_robin", false),
+            status: "active",
+            stateJson: hasLegacyRr
+              ? { ...EMPTY_QUEUE_STATE, roundRobin: legacyRr }
+              : makeEmptyRoundRobinWrapper(),
+          })
+          .returning();
+
+        if (hasLegacyRr) {
+          const cleanedQueue = normalizeQueueOnlyState(queueRow.stateJson);
+          [queueRow] = await db
+            .update(queueSessions)
+            .set({ stateJson: cleanedQueue })
+            .where(eq(queueSessions.id, queueRow.id))
+            .returning();
+        }
+      }
+
+      const queueSession = toClientSession(queueRow, "queue");
+      const roundRobinSession = toClientSession(rrRow, "round_robin");
+
       return NextResponse.json({
         dbConfigured: true,
         mode: "organization",
-        session: {
-          id: session.id,
-          title: session.title,
-          shareToken: session.shareToken,
-          status: session.status,
-          state: normalizeState(session.stateJson),
-          updatedAt: session.updatedAt.toISOString(),
-        },
+        userType: "organization",
+        session: queueSession,
+        queueSession,
+        roundRobinSession,
       });
     }
 
-    // Guest mode backed by DB
+    // Guest mode backed by DB (strictly isolated by guestToken cookie)
     const guest = await getOrCreateGuestToken();
-    let [session] = await db
+
+    let [queueRow] = await db
       .select()
       .from(queueSessions)
       .where(
         and(
           eq(queueSessions.guestToken, guest.token),
+          eq(queueSessions.mode, "queue"),
           eq(queueSessions.status, "active"),
         ),
       )
       .orderBy(desc(queueSessions.updatedAt))
       .limit(1);
 
-    if (!session) {
-      [session] = await db
+    if (!queueRow) {
+      [queueRow] = await db
         .insert(queueSessions)
         .values({
           guestToken: guest.token,
+          mode: "queue",
           shareToken: generateShareToken(),
-          title: `Guest Queue • ${new Date().toLocaleDateString("en-US", {
-            month: "short",
-            day: "numeric",
-          })}`,
+          title: defaultTitleForMode("queue", true),
           status: "active",
-          stateJson: EMPTY_STATE,
+          stateJson: EMPTY_QUEUE_STATE,
         })
         .returning();
     }
 
+    let [rrRow] = await db
+      .select()
+      .from(queueSessions)
+      .where(
+        and(
+          eq(queueSessions.guestToken, guest.token),
+          eq(queueSessions.mode, "round_robin"),
+          eq(queueSessions.status, "active"),
+        ),
+      )
+      .orderBy(desc(queueSessions.updatedAt))
+      .limit(1);
+
+    const legacyGuestRr = queueRow.stateJson?.roundRobin;
+    const hasLegacyGuestRr = Boolean(
+      legacyGuestRr &&
+        ((legacyGuestRr.players?.length ?? 0) > 0 ||
+          legacyGuestRr.phase !== "setup"),
+    );
+
+    if (!rrRow) {
+      [rrRow] = await db
+        .insert(queueSessions)
+        .values({
+          guestToken: guest.token,
+          mode: "round_robin",
+          shareToken: generateShareToken(),
+          title: defaultTitleForMode("round_robin", true),
+          status: "active",
+          stateJson: hasLegacyGuestRr
+            ? { ...EMPTY_QUEUE_STATE, roundRobin: legacyGuestRr }
+            : makeEmptyRoundRobinWrapper(),
+        })
+        .returning();
+
+      if (hasLegacyGuestRr) {
+        const cleanedQueue = normalizeQueueOnlyState(queueRow.stateJson);
+        [queueRow] = await db
+          .update(queueSessions)
+          .set({ stateJson: cleanedQueue })
+          .where(eq(queueSessions.id, queueRow.id))
+          .returning();
+      }
+    }
+
+    const queueSession = toClientSession(queueRow, "queue");
+    const roundRobinSession = toClientSession(rrRow, "round_robin");
+
     const res = NextResponse.json({
       dbConfigured: true,
       mode: "guest",
-      session: {
-        id: session.id,
-        title: session.title,
-        shareToken: session.shareToken,
-        status: session.status,
-        state: normalizeState(session.stateJson),
-        updatedAt: session.updatedAt.toISOString(),
-      },
+      userType: "guest",
+      session: queueSession,
+      queueSession,
+      roundRobinSession,
     });
 
     if (guest.isNew) {
@@ -177,6 +318,7 @@ export async function PUT(req: Request) {
 
   try {
     const body = (await req.json()) as {
+      mode?: SessionMode;
       sessionId?: string;
       title?: string;
       state?: QueueState;
@@ -189,36 +331,61 @@ export async function PUT(req: Request) {
       );
     }
 
-    const normalized = normalizeState(body.state);
+    const targetMode: SessionMode =
+      body.mode === "round_robin" ? "round_robin" : "queue";
+    const normalized =
+      targetMode === "round_robin"
+        ? normalizeRoundRobinWrapperState(body.state)
+        : normalizeQueueOnlyState(body.state);
+
     const db = getDb();
     const orgId = await getAuthenticatedOrgId();
     const now = new Date();
 
     if (orgId) {
-      let [target] = await db
-        .select()
-        .from(queueSessions)
-        .where(
-          and(
-            eq(queueSessions.organizationId, orgId),
-            eq(queueSessions.status, "active"),
-          ),
-        )
-        .orderBy(desc(queueSessions.updatedAt))
-        .limit(1);
+      let target: typeof queueSessions.$inferSelect | undefined;
+
+      if (body.sessionId) {
+        const [byId] = await db
+          .select()
+          .from(queueSessions)
+          .where(
+            and(
+              eq(queueSessions.id, body.sessionId),
+              eq(queueSessions.organizationId, orgId),
+              eq(queueSessions.mode, targetMode),
+              eq(queueSessions.status, "active"),
+            ),
+          )
+          .limit(1);
+        target = byId;
+      }
+
+      if (!target) {
+        const [latest] = await db
+          .select()
+          .from(queueSessions)
+          .where(
+            and(
+              eq(queueSessions.organizationId, orgId),
+              eq(queueSessions.mode, targetMode),
+              eq(queueSessions.status, "active"),
+            ),
+          )
+          .orderBy(desc(queueSessions.updatedAt))
+          .limit(1);
+        target = latest;
+      }
 
       if (!target) {
         [target] = await db
           .insert(queueSessions)
           .values({
             organizationId: orgId,
+            mode: targetMode,
             shareToken: generateShareToken(),
             title:
-              body.title?.trim() ||
-              `Session • ${new Date().toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              })}`,
+              body.title?.trim() || defaultTitleForMode(targetMode, false),
             status: "active",
             stateJson: normalized,
           })
@@ -239,12 +406,14 @@ export async function PUT(req: Request) {
         organizationId: orgId,
         sessionId: target.id,
         state: normalized,
+        mode: targetMode,
       });
 
       return NextResponse.json({
         ok: true,
         session: {
           id: target.id,
+          mode: targetMode,
           title: target.title,
           shareToken: target.shareToken,
           updatedAt: target.updatedAt.toISOString(),
@@ -254,30 +423,48 @@ export async function PUT(req: Request) {
 
     // Guest mode
     const guest = await getOrCreateGuestToken();
-    let [target] = await db
-      .select()
-      .from(queueSessions)
-      .where(
-        and(
-          eq(queueSessions.guestToken, guest.token),
-          eq(queueSessions.status, "active"),
-        ),
-      )
-      .orderBy(desc(queueSessions.updatedAt))
-      .limit(1);
+    let target: typeof queueSessions.$inferSelect | undefined;
+
+    if (body.sessionId) {
+      const [byId] = await db
+        .select()
+        .from(queueSessions)
+        .where(
+          and(
+            eq(queueSessions.id, body.sessionId),
+            eq(queueSessions.guestToken, guest.token),
+            eq(queueSessions.mode, targetMode),
+            eq(queueSessions.status, "active"),
+          ),
+        )
+        .limit(1);
+      target = byId;
+    }
+
+    if (!target) {
+      const [latest] = await db
+        .select()
+        .from(queueSessions)
+        .where(
+          and(
+            eq(queueSessions.guestToken, guest.token),
+            eq(queueSessions.mode, targetMode),
+            eq(queueSessions.status, "active"),
+          ),
+        )
+        .orderBy(desc(queueSessions.updatedAt))
+        .limit(1);
+      target = latest;
+    }
 
     if (!target) {
       [target] = await db
         .insert(queueSessions)
         .values({
           guestToken: guest.token,
+          mode: targetMode,
           shareToken: generateShareToken(),
-          title:
-            body.title?.trim() ||
-            `Guest Queue • ${new Date().toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            })}`,
+          title: body.title?.trim() || defaultTitleForMode(targetMode, true),
           status: "active",
           stateJson: normalized,
         })
@@ -298,6 +485,7 @@ export async function PUT(req: Request) {
       ok: true,
       session: {
         id: target.id,
+        mode: targetMode,
         title: target.title,
         shareToken: target.shareToken,
         updatedAt: target.updatedAt.toISOString(),

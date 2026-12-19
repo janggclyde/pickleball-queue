@@ -9,7 +9,23 @@ import {
   getOrCreateGuestToken,
 } from "@/lib/auth";
 import { getSessionActivityStats } from "@/lib/org-stats";
-import type { QueueState, SessionPlayer } from "@/lib/types";
+import { createEmptyRoundRobinState } from "@/lib/round-robin";
+import type { QueueState, SessionMode, SessionPlayer } from "@/lib/types";
+
+function defaultTitleForMode(
+  mode: SessionMode,
+  isGuest: boolean,
+  now: Date,
+): string {
+  const dateLabel = now.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+  if (mode === "round_robin") {
+    return `${isGuest ? "Guest " : ""}Round Robin • ${dateLabel}`;
+  }
+  return `${isGuest ? "Guest Queue" : "Queue Session"} • ${dateLabel}`;
+}
 
 export async function POST(req: Request) {
   if (!isDatabaseConfigured()) {
@@ -21,28 +37,27 @@ export async function POST(req: Request) {
 
   try {
     const body = (await req.json().catch(() => ({}))) as {
+      mode?: SessionMode;
       title?: string;
       orgPlayerIds?: string[];
     };
 
+    const targetMode: SessionMode =
+      body.mode === "round_robin" ? "round_robin" : "queue";
+
     const db = getDb();
     const orgId = await getAuthenticatedOrgId();
     const now = new Date();
-    const defaultTitle =
-      body.title?.trim() ||
-      `Session • ${now.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      })}`;
 
     if (orgId) {
-      // Archive active sessions that have players & games played; delete empty ones so 0-player / 0-game sessions are never recorded
+      // Archive active sessions for THIS mode only if they have players & games played; delete empty ones
       const activeSessions = await db
         .select()
         .from(queueSessions)
         .where(
           and(
             eq(queueSessions.organizationId, orgId),
+            eq(queueSessions.mode, targetMode),
             eq(queueSessions.status, "active"),
           ),
         );
@@ -50,7 +65,7 @@ export async function POST(req: Request) {
       const toArchiveIds: string[] = [];
       const toDeleteIds: string[] = [];
       for (const s of activeSessions) {
-        if (getSessionActivityStats(s.stateJson).hasRecordedActivity) {
+        if (getSessionActivityStats(s.stateJson, targetMode).hasRecordedActivity) {
           toArchiveIds.push(s.id);
         } else {
           toDeleteIds.push(s.id);
@@ -70,7 +85,11 @@ export async function POST(req: Request) {
       }
 
       let initialPlayers: SessionPlayer[] = [];
-      if (Array.isArray(body.orgPlayerIds) && body.orgPlayerIds.length > 0) {
+      if (
+        targetMode === "queue" &&
+        Array.isArray(body.orgPlayerIds) &&
+        body.orgPlayerIds.length > 0
+      ) {
         const selectedMembers = await db
           .select()
           .from(orgPlayers)
@@ -88,23 +107,38 @@ export async function POST(req: Request) {
         }));
       }
 
-      const emptyState: QueueState = {
-        players: initialPlayers,
-        lockedPairs: [],
-        rounds: [],
-        courtCount: 1,
-        discriminationMode: false,
-        discriminatedIds: [],
-        allowDiscriminationMixups: true,
-        departedPlayerNames: {},
-      };
+      const emptyState: QueueState =
+        targetMode === "round_robin"
+          ? {
+              players: [],
+              lockedPairs: [],
+              rounds: [],
+              courtCount: 1,
+              discriminationMode: false,
+              discriminatedIds: [],
+              allowDiscriminationMixups: true,
+              departedPlayerNames: {},
+              roundRobin: createEmptyRoundRobinState(),
+            }
+          : {
+              players: initialPlayers,
+              lockedPairs: [],
+              rounds: [],
+              courtCount: 1,
+              discriminationMode: false,
+              discriminatedIds: [],
+              allowDiscriminationMixups: true,
+              departedPlayerNames: {},
+            };
 
       const [created] = await db
         .insert(queueSessions)
         .values({
           organizationId: orgId,
+          mode: targetMode,
           shareToken: generateShareToken(),
-          title: defaultTitle,
+          title:
+            body.title?.trim() || defaultTitleForMode(targetMode, false, now),
           status: "active",
           stateJson: emptyState,
         })
@@ -113,6 +147,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         session: {
           id: created.id,
+          mode: targetMode,
           title: created.title,
           shareToken: created.shareToken,
           status: created.status,
@@ -122,7 +157,7 @@ export async function POST(req: Request) {
       });
     }
 
-    // Guest mode
+    // Guest mode (scoped strictly to guestToken + targetMode)
     const guest = await getOrCreateGuestToken();
     const activeGuestSessions = await db
       .select()
@@ -130,6 +165,7 @@ export async function POST(req: Request) {
       .where(
         and(
           eq(queueSessions.guestToken, guest.token),
+          eq(queueSessions.mode, targetMode),
           eq(queueSessions.status, "active"),
         ),
       );
@@ -137,7 +173,7 @@ export async function POST(req: Request) {
     const guestArchiveIds: string[] = [];
     const guestDeleteIds: string[] = [];
     for (const s of activeGuestSessions) {
-      if (getSessionActivityStats(s.stateJson).hasRecordedActivity) {
+      if (getSessionActivityStats(s.stateJson, targetMode).hasRecordedActivity) {
         guestArchiveIds.push(s.id);
       } else {
         guestDeleteIds.push(s.id);
@@ -156,23 +192,37 @@ export async function POST(req: Request) {
         .where(inArray(queueSessions.id, guestDeleteIds));
     }
 
-    const emptyState: QueueState = {
-      players: [],
-      lockedPairs: [],
-      rounds: [],
-      courtCount: 1,
-      discriminationMode: false,
-      discriminatedIds: [],
-      allowDiscriminationMixups: true,
-      departedPlayerNames: {},
-    };
+    const emptyState: QueueState =
+      targetMode === "round_robin"
+        ? {
+            players: [],
+            lockedPairs: [],
+            rounds: [],
+            courtCount: 1,
+            discriminationMode: false,
+            discriminatedIds: [],
+            allowDiscriminationMixups: true,
+            departedPlayerNames: {},
+            roundRobin: createEmptyRoundRobinState(),
+          }
+        : {
+            players: [],
+            lockedPairs: [],
+            rounds: [],
+            courtCount: 1,
+            discriminationMode: false,
+            discriminatedIds: [],
+            allowDiscriminationMixups: true,
+            departedPlayerNames: {},
+          };
 
     const [created] = await db
       .insert(queueSessions)
       .values({
         guestToken: guest.token,
+        mode: targetMode,
         shareToken: generateShareToken(),
-        title: body.title?.trim() || "Guest Queue",
+        title: body.title?.trim() || defaultTitleForMode(targetMode, true, now),
         status: "active",
         stateJson: emptyState,
       })
@@ -181,6 +231,7 @@ export async function POST(req: Request) {
     const res = NextResponse.json({
       session: {
         id: created.id,
+        mode: targetMode,
         title: created.title,
         shareToken: created.shareToken,
         status: created.status,

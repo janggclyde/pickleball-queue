@@ -45,9 +45,12 @@ export async function GET() {
       hallOfFame,
       sessions: sessions
         .map((s) => {
-          const activity = getSessionActivityStats(s.stateJson);
+          const resolvedMode =
+            s.mode === "round_robin" ? ("round_robin" as const) : ("queue" as const);
+          const activity = getSessionActivityStats(s.stateJson, resolvedMode);
           return {
             id: s.id,
+            mode: resolvedMode,
             title: s.title,
             status: s.status,
             shareToken: s.shareToken,

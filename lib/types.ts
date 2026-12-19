@@ -134,8 +134,11 @@ export interface OrgPlayerProfile {
   createdAt: string;
 }
 
+export type SessionMode = "queue" | "round_robin";
+
 export interface SessionSummary {
   id: string;
+  mode?: SessionMode;
   title: string;
   status: "active" | "archived";
   shareToken: string;

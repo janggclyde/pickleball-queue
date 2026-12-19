@@ -1,48 +1,79 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { orgMatchResults, orgPlayers } from "@/db/schema";
-import type { QueueState } from "@/lib/types";
+import type {
+  OrgPlayerProfile,
+  QueueState,
+  SessionMode,
+} from "@/lib/types";
 import {
   RR_LOSS_PENALTY,
   RR_WIN_GAIN,
   computeWinRate,
   getValorantRank,
 } from "@/lib/valorant";
-import type { OrgPlayerProfile } from "@/lib/types";
 
 export function getSessionActivityStats(
   state: QueueState | null | undefined,
+  mode?: SessionMode,
 ): {
   playerCount: number;
   roundCount: number;
   gamesPlayed: number;
   hasRecordedActivity: boolean;
 } {
-  const queuePlayers = state?.players?.length ?? 0;
-  const rrPlayers = state?.roundRobin?.players?.length ?? 0;
-  const playerCount = Math.max(queuePlayers, rrPlayers);
-
   const queueRounds = state?.rounds ?? [];
   const rrRounds = state?.roundRobin?.rounds ?? [];
   const elimMatches = state?.roundRobin?.eliminationMatches ?? [];
 
-  let gamesPlayed = 0;
+  let queueGames = 0;
   for (const r of queueRounds) {
     for (const c of r.courts ?? []) {
-      if (c.winner === "teamA" || c.winner === "teamB") gamesPlayed += 1;
+      if (c.winner === "teamA" || c.winner === "teamB") queueGames += 1;
     }
   }
+
+  let rrGames = 0;
   for (const r of rrRounds) {
     for (const c of r.courts ?? []) {
-      if (c.winner === "teamA" || c.winner === "teamB") gamesPlayed += 1;
+      if (c.winner === "teamA" || c.winner === "teamB") rrGames += 1;
     }
   }
   for (const m of elimMatches) {
     if (!m.isBye && m.winnerTeamId && m.teamAId && m.teamBId) {
-      gamesPlayed += 1;
+      rrGames += 1;
     }
   }
 
+  if (mode === "round_robin") {
+    const playerCount = state?.roundRobin?.players?.length ?? 0;
+    const roundCount = rrRounds.length;
+    const gamesPlayed = rrGames;
+    return {
+      playerCount,
+      roundCount,
+      gamesPlayed,
+      hasRecordedActivity: playerCount > 0 && gamesPlayed > 0,
+    };
+  }
+
+  if (mode === "queue") {
+    const playerCount = state?.players?.length ?? 0;
+    const roundCount = queueRounds.length;
+    const gamesPlayed = queueGames;
+    return {
+      playerCount,
+      roundCount,
+      gamesPlayed,
+      hasRecordedActivity: playerCount > 0 && gamesPlayed > 0,
+    };
+  }
+
+  const playerCount = Math.max(
+    state?.players?.length ?? 0,
+    state?.roundRobin?.players?.length ?? 0,
+  );
+  const gamesPlayed = queueGames + rrGames;
   const roundCount = queueRounds.length + rrRounds.length;
   return {
     playerCount,
@@ -79,6 +110,7 @@ export async function syncSessionMatchResultsAndStats(params: {
   organizationId: string;
   sessionId: string;
   state: QueueState;
+  mode?: SessionMode;
 }): Promise<void> {
   const db = getDb();
   const playerIdToOrgId = new Map<string, string>();
@@ -135,43 +167,47 @@ export async function syncSessionMatchResultsAndStats(params: {
     loserOrgPlayerIds: string[];
   }> = [];
 
-  for (const round of params.state.rounds) {
-    for (const court of round.courts) {
-      if (court.winner !== "teamA" && court.winner !== "teamB") continue;
-      const winTeam = court.winner === "teamA" ? court.teamA : court.teamB;
-      const loseTeam = court.winner === "teamA" ? court.teamB : court.teamA;
+  const includeQueueMatches = params.mode !== "round_robin";
+  const includeRoundRobinMatches = params.mode !== "queue";
 
-      const resolveOrgIds = (pids: string[]) =>
-        pids
-          .map((pid) => {
-            const mapped = playerIdToOrgId.get(pid);
-            if (mapped && validOrgIdSet.has(mapped)) return mapped;
-            // Fallback: if session player id matches an org player UUID directly
-            if (validOrgIdSet.has(pid)) return pid;
-            return null;
-          })
-          .filter((id): id is string => Boolean(id));
+  if (includeQueueMatches) {
+    for (const round of params.state.rounds) {
+      for (const court of round.courts) {
+        if (court.winner !== "teamA" && court.winner !== "teamB") continue;
+        const winTeam = court.winner === "teamA" ? court.teamA : court.teamB;
+        const loseTeam = court.winner === "teamA" ? court.teamB : court.teamA;
 
-      const winnerOrgPlayerIds = resolveOrgIds(winTeam);
-      const loserOrgPlayerIds = resolveOrgIds(loseTeam);
+        const resolveOrgIds = (pids: string[]) =>
+          pids
+            .map((pid) => {
+              const mapped = playerIdToOrgId.get(pid);
+              if (mapped && validOrgIdSet.has(mapped)) return mapped;
+              if (validOrgIdSet.has(pid)) return pid;
+              return null;
+            })
+            .filter((id): id is string => Boolean(id));
 
-      if (winnerOrgPlayerIds.length > 0 || loserOrgPlayerIds.length > 0) {
-        desiredRows.push({
-          organizationId: params.organizationId,
-          sessionId: params.sessionId,
-          roundId: round.id,
-          courtId: court.id,
-          winner: court.winner,
-          winnerOrgPlayerIds,
-          loserOrgPlayerIds,
-        });
+        const winnerOrgPlayerIds = resolveOrgIds(winTeam);
+        const loserOrgPlayerIds = resolveOrgIds(loseTeam);
+
+        if (winnerOrgPlayerIds.length > 0 || loserOrgPlayerIds.length > 0) {
+          desiredRows.push({
+            organizationId: params.organizationId,
+            sessionId: params.sessionId,
+            roundId: round.id,
+            courtId: court.id,
+            winner: court.winner,
+            winnerOrgPlayerIds,
+            loserOrgPlayerIds,
+          });
+        }
       }
     }
   }
 
   // Optionally include Round Robin + Elimination matches when enabled by the organization
   const rr = params.state.roundRobin;
-  if (rr && rr.countTowardOrgStats) {
+  if (includeRoundRobinMatches && rr && rr.countTowardOrgStats) {
     const resolveOrgIds = (pids: string[]) =>
       pids
         .map((pid) => {

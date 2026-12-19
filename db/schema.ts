@@ -65,6 +65,7 @@ export const queueSessions = pgTable(
     }),
     guestToken: text("guest_token"),
     shareToken: text("share_token").notNull(),
+    mode: text("mode").default("queue").notNull(), // "queue" | "round_robin"
     title: text("title").notNull(),
     status: text("status").default("active").notNull(), // "active" | "archived"
     stateJson: jsonb("state_json").$type<QueueState>().notNull(),

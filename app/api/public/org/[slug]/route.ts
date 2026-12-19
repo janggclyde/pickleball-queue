@@ -39,7 +39,7 @@ export async function GET(
       );
     }
 
-    const [members, [activeSession]] = await Promise.all([
+    const [members, [activeQueue], [activeRoundRobin]] = await Promise.all([
       db
         .select()
         .from(orgPlayers)
@@ -50,6 +50,19 @@ export async function GET(
         .where(
           and(
             eq(queueSessions.organizationId, org.id),
+            eq(queueSessions.mode, "queue"),
+            eq(queueSessions.status, "active"),
+          ),
+        )
+        .orderBy(desc(queueSessions.updatedAt))
+        .limit(1),
+      db
+        .select()
+        .from(queueSessions)
+        .where(
+          and(
+            eq(queueSessions.organizationId, org.id),
+            eq(queueSessions.mode, "round_robin"),
             eq(queueSessions.status, "active"),
           ),
         )
@@ -59,7 +72,21 @@ export async function GET(
 
     const { standings, hallOfFame } = buildStandingsAndHallOfFame(members);
 
+    const hasActiveRr = Boolean(
+      activeRoundRobin?.stateJson?.roundRobin &&
+        ((activeRoundRobin.stateJson.roundRobin.players?.length ?? 0) > 0 ||
+          activeRoundRobin.stateJson.roundRobin.phase !== "setup"),
+    );
+
+    const hasActiveQueue = Boolean(
+      activeQueue &&
+        ((activeQueue.stateJson?.players?.length ?? 0) > 0 ||
+          (activeQueue.stateJson?.rounds?.length ?? 0) > 0),
+    );
+
     return NextResponse.json({
+      viewType: "org",
+      userType: "organization",
       organization: {
         id: org.id,
         name: org.name,
@@ -67,15 +94,30 @@ export async function GET(
       },
       standings,
       hallOfFame,
-      activeSession: activeSession
-        ? {
-            id: activeSession.id,
-            title: activeSession.title,
-            shareToken: activeSession.shareToken,
-            updatedAt: activeSession.updatedAt.toISOString(),
-            state: activeSession.stateJson,
-          }
-        : null,
+      activeQueueSession:
+        activeQueue && hasActiveQueue
+          ? {
+              id: activeQueue.id,
+              mode: "queue" as const,
+              title: activeQueue.title,
+              status: activeQueue.status,
+              shareToken: activeQueue.shareToken,
+              updatedAt: activeQueue.updatedAt.toISOString(),
+              state: activeQueue.stateJson,
+            }
+          : null,
+      activeRoundRobinSession:
+        activeRoundRobin && hasActiveRr
+          ? {
+              id: activeRoundRobin.id,
+              mode: "round_robin" as const,
+              title: activeRoundRobin.title,
+              status: activeRoundRobin.status,
+              shareToken: activeRoundRobin.shareToken,
+              updatedAt: activeRoundRobin.updatedAt.toISOString(),
+              state: activeRoundRobin.stateJson,
+            }
+          : null,
     });
   } catch (err) {
     console.error("GET /api/public/org/[slug] error:", err);
