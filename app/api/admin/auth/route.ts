@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isDatabaseConfigured } from "@/db";
-import { getAdSenseClientId } from "@/lib/ads";
+import { getAdSenseClientId, getPublicAdSenseSlotId } from "@/lib/ads";
 import {
   ADMIN_COOKIE_NAME,
   isAdminPasswordConfigured,
@@ -21,11 +21,9 @@ export async function GET() {
       dbConfigured: isDatabaseConfigured(),
       storageConfigured: isSupabaseStorageConfigured(),
       adsenseConfigured: Boolean(getAdSenseClientId()),
-      adsenseHomeSlotConfigured: Boolean(
-        process.env.NEXT_PUBLIC_ADSENSE_SLOT_HOME_FOOTER?.trim(),
-      ),
+      adsenseHomeSlotConfigured: Boolean(getPublicAdSenseSlotId("home_footer")),
       adsenseShareSlotConfigured: Boolean(
-        process.env.NEXT_PUBLIC_ADSENSE_SLOT_SHARE_BANNER?.trim(),
+        getPublicAdSenseSlotId("share_banner"),
       ),
     },
     { headers: { "Cache-Control": "no-store" } },

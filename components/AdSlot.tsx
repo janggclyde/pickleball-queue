@@ -191,13 +191,13 @@ export function AdSlot({
     return (
       <aside
         aria-label="Advertisement"
-        className={`w-full flex flex-col items-center ${className}`}
+        className={`w-full flex flex-col items-center has-[ins[data-ad-status='unfilled']]:hidden ${className}`}
       >
         <div className="w-full max-w-[728px] flex flex-col items-center gap-1">
           <span className="self-start px-1 text-[9px] font-bold uppercase tracking-widest text-slate-400">
             Advertisement
           </span>
-          <div className="w-full overflow-hidden rounded-2xl bg-white/70 border border-slate-200/70 min-h-[90px]">
+          <div className="w-full overflow-hidden rounded-2xl">
             <ins
               className="adsbygoogle"
               style={{ display: "block" }}

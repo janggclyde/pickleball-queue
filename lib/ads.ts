@@ -145,6 +145,7 @@ export function computeCtr(clicks: number, impressions: number): number {
 }
 
 export const DEFAULT_ADSENSE_CLIENT_ID = "ca-pub-6625259626825769";
+export const DEFAULT_ADSENSE_SLOT_ID = "7640692885";
 
 export function getAdSenseClientId(): string {
   return (
@@ -172,5 +173,5 @@ export function getPublicAdSenseSlotId(placement: AdPlacement): string | null {
     placement === "share_banner"
       ? (process.env.NEXT_PUBLIC_ADSENSE_SLOT_SHARE_BANNER || "").trim()
       : (process.env.NEXT_PUBLIC_ADSENSE_SLOT_HOME_FOOTER || "").trim();
-  return slotId || null;
+  return slotId || DEFAULT_ADSENSE_SLOT_ID;
 }
