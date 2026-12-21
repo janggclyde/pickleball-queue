@@ -7,6 +7,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
+import Link from "next/link";
 import {
   Plus,
   Minus,
@@ -58,6 +59,7 @@ import { OrgAuthModal } from "@/components/OrgAuthModal";
 import { OrgHubPanel } from "@/components/OrgHubPanel";
 import { QrShareModal } from "@/components/QrShareModal";
 import { RoundRobinPanel } from "@/components/RoundRobinPanel";
+import { AdSlot } from "@/components/AdSlot";
 
 interface Toast {
   message: string;
@@ -4539,14 +4541,30 @@ export default function PickleballQueueGenerator() {
       />
 
       {/* ==========================================
+          GUEST-ONLY SPONSOR / AD FOOTER SLOT
+          (Automatically hidden for signed-in Organizations)
+          ========================================== */}
+      <AdSlot
+        placement="home_footer"
+        disabled={Boolean(organization)}
+        className="mt-10"
+      />
+
+      {/* ==========================================
           FOOTER INFO / RECENT LOGS
           ========================================== */}
       <footer
         id="app-credit-footer"
-        className="mt-16 pt-8 border-t border-slate-200 text-center text-xs text-slate-400"
+        className="mt-12 pt-8 border-t border-slate-200 text-center text-xs text-slate-400"
       >
         <p className="font-medium">
-          Pickleball Queue Generator &bull; Clyde Joseph &bull; 2026
+          Pickleball Queue Generator &bull; Clyde Joseph &bull; 2026 &bull;{" "}
+          <Link
+            href="/privacy"
+            className="underline decoration-slate-300 hover:text-[#3e6b39] transition"
+          >
+            Privacy Policy
+          </Link>
         </p>
         <p className="mt-1 text-[10px]">
           {capabilities.dbConfigured

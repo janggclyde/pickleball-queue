@@ -9,7 +9,7 @@ import {
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
-import type { QueueState } from "@/lib/types";
+import type { AdPlacement, QueueState } from "@/lib/types";
 
 export const organizations = pgTable(
   "organizations",
@@ -110,4 +110,33 @@ export const orgMatchResults = pgTable(
     index("org_match_results_org_idx").on(table.organizationId),
     index("org_match_results_session_idx").on(table.sessionId),
   ],
+);
+
+export const adCampaigns = pgTable(
+  "ad_campaigns",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    sponsorName: text("sponsor_name").notNull(),
+    altText: text("alt_text").notNull(),
+    targetUrl: text("target_url").notNull(),
+    desktopImageUrl: text("desktop_image_url").notNull(),
+    desktopStoragePath: text("desktop_storage_path"),
+    mobileImageUrl: text("mobile_image_url").notNull(),
+    mobileStoragePath: text("mobile_storage_path"),
+    placements: jsonb("placements").$type<AdPlacement[]>().notNull(),
+    weight: integer("weight").default(1).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    impressions: integer("impressions").default(0).notNull(),
+    clicks: integer("clicks").default(0).notNull(),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("ad_campaigns_active_idx").on(table.isActive)],
 );

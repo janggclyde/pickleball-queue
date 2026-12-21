@@ -148,3 +148,35 @@ export interface SessionSummary {
   roundCount: number;
   gamesPlayed?: number;
 }
+
+export type AdPlacement = "home_footer" | "share_banner";
+
+export interface PublicAdCreative {
+  id: string;
+  sponsorName: string;
+  altText: string;
+  desktopImageUrl: string;
+  mobileImageUrl: string;
+  clickUrl: string;
+}
+
+export interface AdCampaignAdmin {
+  id: string;
+  sponsorName: string;
+  altText: string;
+  targetUrl: string;
+  desktopImageUrl: string;
+  desktopStoragePath: string | null;
+  mobileImageUrl: string;
+  mobileStoragePath: string | null;
+  placements: AdPlacement[];
+  weight: number;
+  isActive: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  impressions: number;
+  clicks: number;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

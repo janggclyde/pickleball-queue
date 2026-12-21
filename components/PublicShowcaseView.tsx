@@ -31,6 +31,7 @@ import { computeRoundRobinStandings } from "@/lib/round-robin";
 import { VALORANT_TIERS, computeWinRate, getValorantRank } from "@/lib/valorant";
 import { PlayerCard } from "./PlayerCard";
 import { ValorantRankBadge, ValorantRankEmblem } from "./ValorantRankBadge";
+import { AdSlot } from "./AdSlot";
 
 interface PublicShowcaseProps {
   endpoint: string;
@@ -798,6 +799,9 @@ export function PublicShowcaseView({ endpoint }: PublicShowcaseProps) {
           )}
         </div>
       </header>
+
+      {/* SPONSOR / AD BANNER — PUBLIC /share/[shareToken] SESSIONS ONLY (HIDDEN ON /org/[slug]) */}
+      <AdSlot placement="share_banner" disabled={viewType !== "session"} />
 
       {/* TAB CONTENT */}
       <AnimatePresence mode="wait">
@@ -1731,6 +1735,15 @@ export function PublicShowcaseView({ endpoint }: PublicShowcaseProps) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <div className="pt-2 text-center text-[11px] text-slate-400">
+        <Link
+          href="/privacy"
+          className="underline decoration-slate-300 hover:text-[#3e6b39] transition"
+        >
+          Privacy Policy
+        </Link>
+      </div>
 
       {/* STICKY BOTTOM TAB NAVIGATION BAR */}
       <nav
